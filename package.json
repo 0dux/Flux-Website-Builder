@@ -1,0 +1,10 @@
+{
+  "name": "flux-backend",
+  "scripts": {
+    "start": "cd server && npm start",
+    "build": "cd server && npm install && npm run build"
+  },
+  "engines": {
+    "node": ">=18.x"
+  }
+}
