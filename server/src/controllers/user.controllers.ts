@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
 import openai from "../config/openai.js";
+import { generateCreationHtml } from "../lib/codegen.js";
 import { prisma } from "../lib/prisma.js";
 
 const INTERNAL_ERROR_MESSAGE = "Something went wrong. Please try again.";
@@ -32,6 +33,7 @@ export const getUserCredits = async (req: Request, res: Response) => {
 // Create a new project
 export const createNewProject = async (req: Request, res: Response) => {
   const userId = req.userId;
+  let creditsDeducted = false;
 
   try {
     const { initial_prompt } = req.body;
@@ -86,6 +88,7 @@ export const createNewProject = async (req: Request, res: Response) => {
         credits: { decrement: 5 },
       },
     });
+    creditsDeducted = true;
 
     // Send response immediately so the client gets the projectId
     res.json({
@@ -160,75 +163,23 @@ Return ONLY the enhanced prompt, nothing else. Make it detailed but concise (2-3
         },
       });
 
-      const codeGenerationResponse = await openai.chat.completions.create({
-        model: "google/gemini-3-flash-preview",
-        messages: [
-          {
-            role: "system",
-            content: `You are an expert web developer. Create a complete, production-ready, single-page website based on this request: "${enhancedPrompt}"
-  CRITICAL REQUIREMENTS:
-  - You MUST output valid HTML ONLY. 
-  - Use Tailwind CSS for ALL styling
-  - Include this EXACT script in the <head>: <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
-  - Use Tailwind utility classes extensively for styling, animations, and responsiveness
-  - Make it fully functional and interactive with JavaScript in <script> tag before closing </body>
-  - Use modern, beautiful design with great UX using Tailwind classes
-  - Make it responsive using Tailwind responsive classes (sm:, md:, lg:, xl:)
-  - Use Tailwind animations and transitions (animate-*, transition-*)
-  - Include all necessary meta tags
-  - Use Google Fonts CDN if needed for custom fonts
-  - Use placeholder images from https://placehold.co/600x400
-  - Use Tailwind gradient classes for beautiful backgrounds
-  - Make sure all buttons, cards, and components use Tailwind styling
-  CRITICAL HARD RULES:
-  1. You MUST put ALL output ONLY into message.content.
-  2. You MUST NOT place anything in "reasoning", "analysis", "reasoning_details", or any hidden fields.
-  3. You MUST NOT include internal thoughts, explanations, analysis, comments, or markdown.
-  4. Do NOT include markdown, explanations, notes, or code fences.
-  The HTML should be complete and ready to render as-is with Tailwind CSS.`,
-          },
-          {
-            role: "user",
-            content: enhancedPrompt || "",
-          },
-        ],
-        max_tokens: 8000,
-        // @ts-ignore
-        provider: {
-          order: ["Google AI Studio"],
-          allow_fallbacks: false,
-        },
-      });
-
-      const promptTokenCount = codeGenerationResponse?.usage?.prompt_tokens;
-      const completionTokenCount =
-        codeGenerationResponse?.usage?.completion_tokens;
-      const totalTokenCount = codeGenerationResponse?.usage?.total_tokens;
-      const finishReason = codeGenerationResponse?.choices?.[0]?.finish_reason;
-
-      console.log(
-        "codegen::tokens",
-        JSON.stringify(
-          {
-            model: "google/gemini-3-flash-preview",
-            max_tokens: 11000,
-            prompt_tokens: promptTokenCount,
-            completion_tokens: completionTokenCount,
-            total_tokens: totalTokenCount,
-            finish_reason: finishReason,
-          },
-          null,
-          2,
-        ),
-      );
-
-      // Safely access choices here too
-      const code = codeGenerationResponse?.choices?.[0]?.message?.content || "";
-
-      if (!code) {
+      let code: string;
+      try {
+        const result = await generateCreationHtml(enhancedPrompt || "", async () => {
+          await prisma.conversation.create({
+            data: {
+              role: "assistant",
+              content:
+                "The first attempt was blocked by the originality filter, retrying with a fallback...",
+              projectId: project.id,
+            },
+          });
+        });
+        code = result.code;
+      } catch (codegenError: any) {
         console.error(
-          "error:: Code generation returned no content. Full API response:",
-          JSON.stringify(codeGenerationResponse, null, 2),
+          "error:: Code generation failed after all attempts:",
+          codegenError.message,
         );
         await prisma.user.update({
           where: { id: userId },
@@ -237,7 +188,7 @@ Return ONLY the enhanced prompt, nothing else. Make it detailed but concise (2-3
         await prisma.conversation.create({
           data: {
             role: "assistant",
-            content: `Code generation failed. API returned empty response. Details: ${JSON.stringify((codeGenerationResponse as any)?.error || codeGenerationResponse?.choices || "No response data")}. Your deducted credits have been refunded.`,
+            content: `Code generation failed after all attempts (${codegenError.discardReason || codegenError.message || "unknown reason"}). Your deducted credits have been refunded. Please try a more specific, original prompt.`,
             projectId: project.id,
           },
         });
@@ -247,10 +198,7 @@ Return ONLY the enhanced prompt, nothing else. Make it detailed but concise (2-3
 
       const version = await prisma.version.create({
         data: {
-          code: code
-            .replace(/```[a-z]*\n?/gi, "")
-            .replace(/```$/g, "")
-            .trim(),
+          code,
           description: "Initial version",
           projectId: project.id,
         },
@@ -268,10 +216,7 @@ Return ONLY the enhanced prompt, nothing else. Make it detailed but concise (2-3
       await prisma.websiteProject.update({
         where: { id: project.id },
         data: {
-          current_code: code
-            .replace(/```[a-z]*\n?/gi, "")
-            .replace(/```$/g, "")
-            .trim(),
+          current_code: code,
           current_version_index: version.id,
         },
       });
@@ -303,7 +248,8 @@ Return ONLY the enhanced prompt, nothing else. Make it detailed but concise (2-3
   } catch (error: any) {
     // This catch only handles errors that occur BEFORE res.json() is called
     // (e.g., project creation fails, credit check fails, etc.)
-    if (userId) {
+    // Only refund if we actually deducted credits to avoid inflating balance.
+    if (userId && creditsDeducted) {
       await prisma.user.update({
         where: { id: userId },
         data: { credits: { increment: 5 } },

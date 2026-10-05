@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
 import openai from "../config/openai.js";
+import { generateRevisionHtml } from "../lib/codegen.js";
 import { prisma } from "../lib/prisma.js";
 
 const INTERNAL_ERROR_MESSAGE = "Something went wrong. Please try again.";
@@ -8,6 +9,7 @@ const REVISION_FAILURE_MESSAGE =
 
 export const makeRevisions = async (req: Request, res: Response) => {
   const userId = req.userId;
+  let creditsDeducted = false;
   try {
     const { projectId } = req.params;
     const { message } = req.body;
@@ -65,6 +67,7 @@ export const makeRevisions = async (req: Request, res: Response) => {
       where: { id: userId },
       data: { credits: { decrement: 5 } },
     });
+    creditsDeducted = true;
 
     const promptEnhanceResponse = await openai.chat.completions.create({
       model: "nvidia/nemotron-3-super-120b-a12b:free",
@@ -122,46 +125,37 @@ Return ONLY the enhanced request, nothing else. Keep it concise (1-2 sentences).
       },
     });
 
-    const codeGenerationResponse = await openai.chat.completions.create({
-      model: "google/gemini-3-flash-preview",
-      messages: [
-        {
-          role: "system",
-          content: `You are an expert web developer. 
-
-    CRITICAL REQUIREMENTS:
-    - Return ONLY the complete updated HTML code with the requested changes.
-    - Use Tailwind CSS for ALL styling (NO custom CSS).
-    - Use Tailwind utility classes for all styling changes.
-    - Include all JavaScript in <script> tags before closing </body>
-    - Make sure it's a complete, standalone HTML document with Tailwind CSS
-    - Return the HTML Code Only, nothing else
-
-    Apply the requested changes while maintaining the Tailwind CSS styling approach.`,
+    let code: string;
+    try {
+      const result = await generateRevisionHtml(
+        currentProject.current_code || "",
+        enhancedPrompt || "",
+        async () => {
+          await prisma.conversation.create({
+            data: {
+              role: "assistant",
+              content:
+                "The first attempt was blocked by the originality filter, retrying with a fallback...",
+              projectId,
+            },
+          });
         },
-        {
-          role: "user",
-          content: `Here is the current website code:"${currentProject.current_code}" The user wants this change:"${enhancedPrompt}"`,
-        },
-      ],
-      max_tokens: 8000,
-    });
-
-    const code = codeGenerationResponse?.choices?.[0]?.message?.content || "";
-
-    if (!code) {
+      );
+      code = result.code;
+    } catch (codegenError: any) {
       console.error(
-        "error:: Code generation returned no content. Full API response:",
-        JSON.stringify(codeGenerationResponse, null, 2),
+        "error:: Revision code generation failed after all attempts:",
+        codegenError.message,
       );
       await prisma.user.update({
         where: { id: userId },
         data: { credits: { increment: 5 } },
       });
+      creditsDeducted = false;
       await prisma.conversation.create({
         data: {
           role: "assistant",
-          content: `Code generation failed. API returned empty response. Details: ${JSON.stringify((codeGenerationResponse as any)?.error || codeGenerationResponse?.choices || "No response data")}. Your deducted credits have been refunded.`,
+          content: `Code generation failed after all attempts (${codegenError.discardReason || codegenError.message || "unknown reason"}). Your deducted credits have been refunded. Please try a more specific, original prompt.`,
           projectId,
         },
       });
@@ -172,10 +166,7 @@ Return ONLY the enhanced request, nothing else. Keep it concise (1-2 sentences).
 
     const version = await prisma.version.create({
       data: {
-        code: code
-          .replace(/```[a-z]*\n?/gi, "")
-          .replace(/```$/g, "")
-          .trim(),
+        code,
         description: "Changes made",
         projectId,
       },
@@ -192,10 +183,7 @@ Return ONLY the enhanced request, nothing else. Keep it concise (1-2 sentences).
     await prisma.websiteProject.update({
       where: { id: projectId },
       data: {
-        current_code: code
-          .replace(/```[a-z]*\n?/gi, "")
-          .replace(/```$/g, "")
-          .trim(),
+        current_code: code,
         current_version_index: version.id,
       },
     });
@@ -203,7 +191,7 @@ Return ONLY the enhanced request, nothing else. Keep it concise (1-2 sentences).
       message: "Changes made succesfully",
     });
   } catch (error: any) {
-    if (userId) {
+    if (userId && creditsDeducted) {
       await prisma.user.update({
         where: { id: userId },
         data: {
