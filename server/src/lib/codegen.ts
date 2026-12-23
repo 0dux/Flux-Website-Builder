@@ -3,7 +3,6 @@ import openai from "../config/openai.js";
 export const PRIMARY_MODEL = "nvidia/nemotron-3.5-super-vl:free";
 export const FALLBACK_MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free";
 
-const MAX_TOKENS = 10000;
 const MIN_HTML_LENGTH = 1500;
 
 export interface CodegenAttempt {
@@ -47,21 +46,44 @@ function getChoiceMeta(response: any): Omit<CodegenAttempt, "code"> {
   };
 }
 
-function logAttempt(stage: string, response: any, maxTokens: number) {
+function logAttempt(stage: string, response: any) {
   const meta = getChoiceMeta(response);
+  const msg = response?.choices?.[0]?.message || {};
+  const rawContent = typeof msg.content === "string" ? msg.content : "";
+  const cleaned = cleanCode(rawContent);
+  const lower = cleaned.toLowerCase();
+  const reasoning =
+    typeof msg.reasoning === "string"
+      ? msg.reasoning
+      : typeof msg.reasoning_content === "string"
+        ? msg.reasoning_content
+        : "";
+  const reasoningDetailsLen = Array.isArray(msg.reasoning_details)
+    ? JSON.stringify(msg.reasoning_details).length
+    : 0;
+
   console.log(
     "codegen::tokens",
     JSON.stringify(
       {
         stage,
         model: meta.model || response?.model,
-        max_tokens: maxTokens,
+        provider: response?.provider,
         prompt_tokens: response?.usage?.prompt_tokens,
         completion_tokens: response?.usage?.completion_tokens,
+        reasoning_tokens:
+          response?.usage?.completion_tokens_details?.reasoning_tokens,
         total_tokens: response?.usage?.total_tokens,
         finish_reason: meta.finishReason,
         native_finish_reason: meta.nativeFinishReason,
         generation_id: meta.generationId,
+        content_length: rawContent.length,
+        cleaned_length: cleaned.length,
+        has_body_close: lower.includes("</body>"),
+        has_html_close: lower.includes("</html>"),
+        reasoning_length: reasoning.length,
+        reasoning_details_length: reasoningDetailsLen,
+        content_tail: cleaned.slice(-200),
         error: (response as any)?.error || undefined,
       },
       null,
@@ -122,10 +144,9 @@ async function singleAttempt(args: {
   const response = await openai.chat.completions.create({
     model: args.model,
     messages: args.messages,
-    max_tokens: MAX_TOKENS,
     temperature: args.temperature,
   });
-  logAttempt(args.stage, response, MAX_TOKENS);
+  logAttempt(args.stage, response);
   const meta = getChoiceMeta(response);
   const raw = (response as any)?.choices?.[0]?.message?.content || "";
   const code = cleanCode(raw);

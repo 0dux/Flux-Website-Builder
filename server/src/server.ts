@@ -36,6 +36,10 @@ app.get("/", (req: Request, res: Response) => {
   res.send("Server is Live!");
 });
 
-app.listen(port, () => {
+app.listen(port, (error?: Error) => {
+  if (error) {
+    console.error("Failed to start server:", error);
+    process.exit(1);
+  }
   console.log(`Server is running at http://localhost:${port}`);
 });
