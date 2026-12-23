@@ -1,12 +1,7 @@
 import openai from "../config/openai.js";
 
-export const PRIMARY_MODEL = "google/gemini-3-flash-preview";
-export const FALLBACK_MODEL = "nvidia/nemotron-3-super-120b-a12b:free";
-
-const AI_STUDIO_PROVIDER = {
-  order: ["Google AI Studio"],
-  allow_fallbacks: false,
-} as const;
+export const PRIMARY_MODEL = "nvidia/nemotron-3.5-super-vl:free";
+export const FALLBACK_MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free";
 
 const MAX_TOKENS = 8000;
 const MIN_HTML_LENGTH = 1500;
@@ -123,23 +118,62 @@ async function singleAttempt(args: {
   model: string;
   messages: Array<{ role: "system" | "user"; content: string }>;
   temperature: number;
-  useAiStudioPin: boolean;
 }): Promise<CodegenAttempt> {
-  const body: any = {
+  const response = await openai.chat.completions.create({
     model: args.model,
     messages: args.messages,
     max_tokens: MAX_TOKENS,
     temperature: args.temperature,
-  };
-  if (args.useAiStudioPin) {
-    body.provider = AI_STUDIO_PROVIDER;
-  }
-  const response = await openai.chat.completions.create(body);
+  });
   logAttempt(args.stage, response, MAX_TOKENS);
   const meta = getChoiceMeta(response);
   const raw = (response as any)?.choices?.[0]?.message?.content || "";
   const code = cleanCode(raw);
   return { code, ...meta };
+}
+
+export async function createChatCompletionWithFallback(args: {
+  stage: string;
+  messages: Array<{ role: "system" | "user"; content: string }>;
+  maxTokens: number;
+  temperature?: number;
+}) {
+  const models = [PRIMARY_MODEL, FALLBACK_MODEL];
+  let lastResponse: any;
+  let lastError: unknown;
+
+  for (const model of models) {
+    try {
+      const body: any = {
+        model,
+        messages: args.messages,
+        max_tokens: args.maxTokens,
+      };
+      if (args.temperature !== undefined) {
+        body.temperature = args.temperature;
+      }
+      const response = await openai.chat.completions.create(body);
+      lastResponse = response;
+      const content = (response as any)?.choices?.[0]?.message?.content?.trim();
+      const hasError = typeof (response as any)?.error?.message === "string";
+      if (content && !hasError) {
+        return response;
+      }
+      console.error(
+        `codegen::empty-or-error ${args.stage} (${model}).`,
+        hasError ? (response as any).error.message : "empty content",
+      );
+    } catch (error: any) {
+      lastError = error;
+      console.error(
+        `codegen::error ${args.stage} (${model}). Reason:`,
+        error?.message || "request-failed",
+      );
+    }
+  }
+
+  if (lastResponse) return lastResponse;
+  throw lastError;
 }
 
 function shouldDiscard(attempt: CodegenAttempt): string | null {
@@ -161,7 +195,6 @@ interface AttemptSpec {
   model: string;
   messages: Array<{ role: "system" | "user"; content: string }>;
   temperature: number;
-  useAiStudioPin: boolean;
 }
 
 async function runWithFallback(
@@ -217,7 +250,7 @@ export async function generateCreationHtml(
 ): Promise<CodegenAttempt> {
   return runWithFallback(
     [
-      // Attempt 1: AI Studio, temp 0.9
+      // Attempt 1: primary model, temp 0.9
       {
         stage: "creation-primary",
         model: PRIMARY_MODEL,
@@ -226,9 +259,8 @@ export async function generateCreationHtml(
           { role: "user", content: enhancedPrompt || "" },
         ],
         temperature: 0.9,
-        useAiStudioPin: true,
       },
-      // Attempt 2: AI Studio retry, temp 1.0 + originality nudge
+      // Attempt 2: primary model retry, temp 1.0 + originality nudge
       {
         stage: "creation-retry",
         model: PRIMARY_MODEL,
@@ -240,18 +272,16 @@ export async function generateCreationHtml(
           },
         ],
         temperature: 1.0,
-        useAiStudioPin: true,
       },
-      // Attempt 3: free fallback (Nemotron) — no Vertex, no cost
+      // Attempt 3: fallback model
       {
-        stage: "creation-fallback-nemotron",
+        stage: "creation-fallback",
         model: FALLBACK_MODEL,
         messages: [
           { role: "system", content: creationSystemPrompt(enhancedPrompt) },
           { role: "user", content: enhancedPrompt || "" },
         ],
         temperature: 0.9,
-        useAiStudioPin: false,
       },
     ],
     onRetryNotice,
@@ -275,7 +305,6 @@ export async function generateRevisionHtml(
           { role: "user", content: userContent },
         ],
         temperature: 0.9,
-        useAiStudioPin: true,
       },
       {
         stage: "revision-retry",
@@ -288,17 +317,15 @@ export async function generateRevisionHtml(
           },
         ],
         temperature: 1.0,
-        useAiStudioPin: true,
       },
       {
-        stage: "revision-fallback-nemotron",
+        stage: "revision-fallback",
         model: FALLBACK_MODEL,
         messages: [
           { role: "system", content: revisionSystemPrompt() },
           { role: "user", content: userContent },
         ],
         temperature: 0.9,
-        useAiStudioPin: false,
       },
     ],
     onRetryNotice,

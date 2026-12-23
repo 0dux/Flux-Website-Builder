@@ -84,7 +84,7 @@ FLUX is an AI-powered website builder that enables users to create and refine we
 | ![Prisma](https://img.shields.io/badge/Prisma-2D3748?style=for-the-badge&logo=prisma&logoColor=white)             | **Prisma ORM**  | Next-generation ORM for type-safe database access            |
 | ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-316192?style=for-the-badge&logo=postgresql&logoColor=white) | **PostgreSQL**  | Powerful, open-source relational database                    |
 | ![Better Auth](https://img.shields.io/badge/Better_Auth-FF6B6B?style=for-the-badge&logo=auth0&logoColor=white)    | **Better-Auth** | Modern authentication library for secure user management     |
-| ![OpenAI](https://img.shields.io/badge/OpenAI-412991?style=for-the-badge&logo=openai&logoColor=white)             | **OpenAI API**  | AI-powered code generation using Gemini-3-Flash model        |
+| ![OpenAI](https://img.shields.io/badge/OpenAI-412991?style=for-the-badge&logo=openai&logoColor=white)             | **OpenAI API**  | AI-powered code generation using `nvidia/nemotron-3.5-super-vl:free` (fallback: `nvidia/nemotron-3-ultra-550b-a55b:free`) |
 
 ### Development & Tools
 

@@ -1,6 +1,9 @@
 import { Request, Response } from "express";
-import openai from "../config/openai.js";
-import { generateCreationHtml, generateRevisionHtml } from "../lib/codegen.js";
+import {
+  createChatCompletionWithFallback,
+  generateCreationHtml,
+  generateRevisionHtml,
+} from "../lib/codegen.js";
 import { prisma } from "../lib/prisma.js";
 
 const INTERNAL_ERROR_MESSAGE = "Something went wrong. Please try again.";
@@ -85,8 +88,8 @@ export const makeRevisions = async (req: Request, res: Response) => {
       },
     });
 
-    const promptEnhanceResponse = await openai.chat.completions.create({
-      model: "nvidia/nemotron-3-super-120b-a12b:free",
+    const promptEnhanceResponse = await createChatCompletionWithFallback({
+      stage: "revision-prompt-enhance",
       messages: [
         {
           role: "system",
@@ -105,7 +108,7 @@ Return ONLY the enhanced request, nothing else. Keep it concise (1-2 sentences).
           content: `User request :: "${trimmedMessage}"`,
         },
       ],
-      max_tokens: 1500,
+      maxTokens: 1500,
     });
 
     const enhancedPrompt =

@@ -1,6 +1,8 @@
 import { Request, Response } from "express";
-import openai from "../config/openai.js";
-import { generateCreationHtml } from "../lib/codegen.js";
+import {
+  createChatCompletionWithFallback,
+  generateCreationHtml,
+} from "../lib/codegen.js";
 import { prisma } from "../lib/prisma.js";
 
 const INTERNAL_ERROR_MESSAGE = "Something went wrong. Please try again.";
@@ -119,8 +121,8 @@ export const createNewProject = async (req: Request, res: Response) => {
     // Wrap in its own try-catch so errors here don't hit the outer catch
     // (which would try to send a second response → ERR_HTTP_HEADERS_SENT).
     try {
-      const promptEnhanceResponse = await openai.chat.completions.create({
-        model: "nvidia/nemotron-3-super-120b-a12b:free",
+      const promptEnhanceResponse = await createChatCompletionWithFallback({
+        stage: "creation-prompt-enhance",
         messages: [
           {
             role: "system",
@@ -141,7 +143,7 @@ Return ONLY the enhanced prompt, nothing else. Make it detailed but concise (2-3
             content: trimmedPrompt,
           },
         ],
-        max_tokens: 1500,
+        maxTokens: 1500,
       });
 
       // Safely access choices to prevent "Cannot read properties of undefined (reading '0')"
