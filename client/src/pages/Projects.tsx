@@ -27,6 +27,18 @@ import { authClient } from "@/lib/auth-client";
 import { toast } from "sonner";
 import type { Project } from "../types";
 
+const hasGenerationFailed = (proj: Project): boolean => {
+  if (proj.current_code) return false;
+  const lastMessage = proj.conversation?.[proj.conversation.length - 1];
+  if (!lastMessage || lastMessage.role !== "assistant") return false;
+  const content = lastMessage.content.toLowerCase();
+  return (
+    content.includes("refunded") &&
+    (content.includes("failed") ||
+      content.includes("error during website generation"))
+  );
+};
+
 const Projects = () => {
   const { projectId } = useParams();
   const navigate = useNavigate();
@@ -46,12 +58,20 @@ const Projects = () => {
   const fetchProject = async () => {
     try {
       const { data } = await api.get(`/api/v1/user/project/${projectId}`);
+      if (!data.project) {
+        setProject(null);
+        setIsGenerating(false);
+        return;
+      }
       setProject(data.project);
-      setIsGenerating(data.project.current_code ? false : true);
-      setIsLoading(false);
+      setIsGenerating(
+        !data.project.current_code && !hasGenerationFailed(data.project),
+      );
     } catch (error: any) {
-      toast.error(error?.reponse?.data?.message || error.message);
+      toast.error(error?.response?.data?.message || error.message);
       console.error(error.message);
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -64,9 +84,12 @@ const Projects = () => {
       const { data } = await api.put(`/api/v1/project/save/${projectId}`, {
         code,
       });
+      setProject((prev) =>
+        prev ? { ...prev, current_version_index: "" } : null,
+      );
       toast.success(data.message);
     } catch (error: any) {
-      toast.error(error?.reponse?.data?.message || error.message);
+      toast.error(error?.response?.data?.message || error.message);
       console.error(error.message);
     } finally {
       setIsSaving(false);
@@ -83,7 +106,7 @@ const Projects = () => {
         prev ? { ...prev, isPublished: !prev.isPublished } : null,
       );
     } catch (error: any) {
-      toast.error(error?.reponse?.data?.message || error.message);
+      toast.error(error?.response?.data?.message || error.message);
       console.error(error.message);
     }
   };
@@ -107,23 +130,27 @@ const Projects = () => {
     element.remove();
   };
 
+  const needsPolling = Boolean(
+    project && !project.current_code && !hasGenerationFailed(project),
+  );
+
   useEffect(() => {
     if (session?.user) {
       fetchProject();
     } else if (!isPending && !session?.user) {
       navigate("/");
-      toast.message("Please login to view you projects");
+      toast.message("Please login to view your projects");
     }
-  }, [session?.user]);
+  }, [session?.user, isPending, projectId]);
 
   useEffect(() => {
-    if (project && !project.current_code) {
+    if (needsPolling) {
       const interval = setInterval(() => {
         fetchProject();
       }, 10 * 1000);
       return () => clearInterval(interval);
     }
-  }, [project]);
+  }, [project?.id, needsPolling]);
 
   if (isLoading) {
     return (

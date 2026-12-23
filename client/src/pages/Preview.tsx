@@ -36,8 +36,11 @@ const Preview = () => {
   useEffect(() => {
     if (session?.user && !isPending) {
       fetchCode();
+    } else if (!isPending && !session?.user) {
+      setIsLoading(false);
+      toast.message("Please login to preview this project");
     }
-  }, [session?.user]);
+  }, [session?.user, isPending, projectId, versionId]);
 
   if (isLoading) {
     return (

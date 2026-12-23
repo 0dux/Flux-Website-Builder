@@ -44,25 +44,44 @@ export const createNewProject = async (req: Request, res: Response) => {
       });
     }
 
+    if (typeof initial_prompt !== "string" || !initial_prompt.trim()) {
+      return res.status(400).json({
+        message: "Enter a valid prompt.",
+      });
+    }
+
     const user = await prisma.user.findUnique({
       where: { id: userId },
     });
 
-    if (user && user?.credits < 5) {
+    if (!user) {
+      return res.status(401).json({
+        message: "Unauthorized user.",
+      });
+    }
+
+    const creditUpdate = await prisma.user.updateMany({
+      where: { id: userId, credits: { gte: 5 } },
+      data: { credits: { decrement: 5 } },
+    });
+
+    if (creditUpdate.count === 0) {
       return res.status(403).json({
         message: "Insufficient credits to create a project",
       });
     }
+    creditsDeducted = true;
+
+    const trimmedPrompt = initial_prompt.trim();
 
     // project creation initiated
-
     const project = await prisma.websiteProject.create({
       data: {
         name:
-          initial_prompt.length > 50
-            ? initial_prompt.substring(0, 47) + "..."
-            : initial_prompt,
-        initial_prompt,
+          trimmedPrompt.length > 50
+            ? trimmedPrompt.substring(0, 47) + "..."
+            : trimmedPrompt,
+        initial_prompt: trimmedPrompt,
         userId,
       },
     });
@@ -77,23 +96,24 @@ export const createNewProject = async (req: Request, res: Response) => {
     await prisma.conversation.create({
       data: {
         role: "user",
-        content: initial_prompt,
+        content: trimmedPrompt,
         projectId: project.id,
       },
     });
-
-    await prisma.user.update({
-      where: { id: userId },
-      data: {
-        credits: { decrement: 5 },
-      },
-    });
-    creditsDeducted = true;
 
     // Send response immediately so the client gets the projectId
     res.json({
       projectId: project.id,
     });
+
+    const refundCreditsOnce = async () => {
+      if (!creditsDeducted) return;
+      creditsDeducted = false;
+      await prisma.user.update({
+        where: { id: userId },
+        data: { credits: { increment: 5 } },
+      });
+    };
 
     // Everything below runs AFTER the response is sent.
     // Wrap in its own try-catch so errors here don't hit the outer catch
@@ -118,25 +138,22 @@ Return ONLY the enhanced prompt, nothing else. Make it detailed but concise (2-3
           },
           {
             role: "user",
-            content: initial_prompt,
+            content: trimmedPrompt,
           },
         ],
-        max_tokens: 300,
+        max_tokens: 1500,
       });
 
       // Safely access choices to prevent "Cannot read properties of undefined (reading '0')"
       const enhancedPrompt =
-        promptEnhanceResponse?.choices?.[0]?.message?.content;
+        promptEnhanceResponse?.choices?.[0]?.message?.content?.trim();
 
       if (!enhancedPrompt) {
         console.error(
           "error:: Prompt enhancement returned no content. Full API response:",
           JSON.stringify(promptEnhanceResponse, null, 2),
         );
-        await prisma.user.update({
-          where: { id: userId },
-          data: { credits: { increment: 5 } },
-        });
+        await refundCreditsOnce();
         await prisma.conversation.create({
           data: {
             role: "assistant",
@@ -165,26 +182,28 @@ Return ONLY the enhanced prompt, nothing else. Make it detailed but concise (2-3
 
       let code: string;
       try {
-        const result = await generateCreationHtml(enhancedPrompt || "", async () => {
-          await prisma.conversation.create({
-            data: {
-              role: "assistant",
-              content:
-                "The first attempt was blocked by the originality filter, retrying with a fallback...",
-              projectId: project.id,
-            },
-          });
-        });
+        const result = await generateCreationHtml(
+          enhancedPrompt,
+          async (reason) => {
+            await prisma.conversation.create({
+              data: {
+                role: "assistant",
+                content:
+                  reason === "RECITATION"
+                    ? "The first attempt was blocked by the originality filter, retrying with a fallback..."
+                    : "The first attempt didn't produce a complete website, retrying with a fallback...",
+                projectId: project.id,
+              },
+            });
+          },
+        );
         code = result.code;
       } catch (codegenError: any) {
         console.error(
           "error:: Code generation failed after all attempts:",
           codegenError.message,
         );
-        await prisma.user.update({
-          where: { id: userId },
-          data: { credits: { increment: 5 } },
-        });
+        await refundCreditsOnce();
         await prisma.conversation.create({
           data: {
             role: "assistant",
@@ -230,17 +249,17 @@ Return ONLY the enhanced prompt, nothing else. Make it detailed but concise (2-3
         bgError,
       );
       try {
-        await prisma.user.update({
-          where: { id: userId },
-          data: { credits: { increment: 5 } },
-        });
-        await prisma.conversation.create({
-          data: {
-            role: "assistant",
-            content: `Error during website generation: ${bgError.message || "Unknown error"}. Your credits have been refunded.`,
-            projectId: project.id,
-          },
-        });
+        const didRefund = creditsDeducted;
+        await refundCreditsOnce();
+        if (didRefund) {
+          await prisma.conversation.create({
+            data: {
+              role: "assistant",
+              content: `Error during website generation: ${bgError.message || "Unknown error"}. Your credits have been refunded.`,
+              projectId: project.id,
+            },
+          });
+        }
       } catch (refundError: any) {
         console.error("Failed to refund credits:: ", refundError.message);
       }

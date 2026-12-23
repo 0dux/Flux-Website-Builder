@@ -18,12 +18,31 @@ interface EditorPanelProps {
   onClose: () => void;
 }
 
+function toHexColor(color: string, fallback = "#ffffff"): string {
+  if (!color) return fallback;
+  if (/^#[0-9a-f]{6}$/i.test(color)) return color;
+  const match = color.match(
+    /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)$/i,
+  );
+  if (!match) return fallback;
+  if (match[4] !== undefined && parseFloat(match[4]) === 0) return fallback;
+  const hex = (n: string) =>
+    Math.max(0, Math.min(255, parseInt(n, 10)))
+      .toString(16)
+      .padStart(2, "0");
+  return `#${hex(match[1])}${hex(match[2])}${hex(match[3])}`;
+}
+
 const EditorPanel = ({
   selectedElemet,
   onUpdate,
   onClose,
 }: EditorPanelProps) => {
   const [values, setValues] = useState(selectedElemet);
+
+  useEffect(() => {
+    setValues(selectedElemet);
+  }, [selectedElemet]);
 
   if (!selectedElemet || !values) return null;
 
@@ -41,10 +60,6 @@ const EditorPanel = ({
     setValues({ ...values, styles: newStyles });
     onUpdate({ styles: { [styleName]: value } });
   };
-
-  useEffect(() => {
-    setValues(selectedElemet);
-  }, [selectedElemet]);
 
   return (
     <div className="fade-in animate-fade-in absolute top-4 right-4 z-50 w-80 border border-border bg-card p-4 text-card-foreground shadow-lg">
@@ -99,7 +114,7 @@ const EditorPanel = ({
               type="text"
               value={values.styles.margin}
               className="w-full border border-border bg-background p-2 text-sm outline-none focus:ring-2 focus:ring-ring"
-              onChange={(e) => handleStyleChange("margin ", e.target.value)}
+              onChange={(e) => handleStyleChange("margin", e.target.value)}
             />
           </div>
         </div>
@@ -124,11 +139,7 @@ const EditorPanel = ({
             <div className="flex items-center gap-2 border border-border bg-background p-1">
               <input
                 type="color"
-                value={
-                  values.styles.backgroundColor === "rgba(0, 0, 0, 0)"
-                    ? "#ffffff"
-                    : values.styles.backgroundColor
-                }
+                value={toHexColor(values.styles.backgroundColor, "#ffffff")}
                 className="w-6 h-6 cursor-pointer"
                 onChange={(e) =>
                   handleStyleChange("backgroundColor", e.target.value)
@@ -146,7 +157,7 @@ const EditorPanel = ({
             <div className="flex items-center gap-2 border border-border bg-background p-1">
               <input
                 type="color"
-                value={values.styles.color}
+                value={toHexColor(values.styles.color, "#000000")}
                 className="w-6 h-6 cursor-pointer"
                 onChange={(e) => handleStyleChange("color", e.target.value)}
               />

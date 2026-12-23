@@ -30,12 +30,26 @@ const SideBar = ({
 }: sidebarProps) => {
   
   const messageRef = useRef<HTMLDivElement>(null);
+  const pollingIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [input, setInput] = useState("");
+
+  const stopPolling = () => {
+    if (pollingIntervalRef.current) {
+      clearInterval(pollingIntervalRef.current);
+      pollingIntervalRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => stopPolling();
+  }, []);
 
   const fetchProject = async () => {
     try {
       const { data } = await api.get(`/api/v1/user/project/${project.id}`);
-      setProject(data.project);
+      if (data.project) {
+        setProject(data.project);
+      }
     } catch (error: any) {
       toast.error(error?.response?.data?.message || error.message);
       console.error(error);
@@ -44,11 +58,13 @@ const SideBar = ({
 
   const handleRevisions = async (e: FormEvent) => {
     e.preventDefault();
-    let interval: number | undefined;
+    if (isGenerating || !input.trim()) return;
+
     try {
       setIsGenerating(true);
 
-      interval = setInterval(() => {
+      stopPolling();
+      pollingIntervalRef.current = setInterval(() => {
         fetchProject();
       }, 10 * 1000);
 
@@ -56,23 +72,22 @@ const SideBar = ({
         `/api/v1/project/revision/${project.id}`,
         { message: input },
       );
-      fetchProject();
+      await fetchProject();
 
       toast.success(data.message);
       setInput("");
-
-      clearInterval(interval);
-
-      setIsGenerating(false);
     } catch (error: any) {
-      setIsGenerating(false);
+      await fetchProject();
       toast.error(error?.response?.data?.message || error.message);
       console.error(error);
-      clearInterval(interval);
+    } finally {
+      stopPolling();
+      setIsGenerating(false);
     }
   };
 
   const handleRollback = async (versionId: string) => {
+    if (isGenerating) return;
     try {
       const confirm = window.confirm(
         "Are you sure you want to rollback to this version?",
@@ -81,20 +96,21 @@ const SideBar = ({
         return;
       }
       setIsGenerating(true);
-      const { data } = await api.get(
+      const { data } = await api.put(
         `/api/v1/project/rollback/${project.id}/${versionId}`,
       );
-      setIsGenerating(true);
       const { data: data2 } = await api.get(
         `/api/v1/user/project/${project.id}`,
       );
       toast.success(data.message);
-      setProject(data2.project);
-      setIsGenerating(false);
+      if (data2.project) {
+        setProject(data2.project);
+      }
     } catch (error: any) {
-      setIsGenerating(false);
       toast.error(error?.response?.data?.message || error.message);
       console.error(error);
+    } finally {
+      setIsGenerating(false);
     }
   };
 
@@ -168,7 +184,8 @@ const SideBar = ({
                       ) : (
                         <button
                           onClick={() => handleRollback(ver.id)}
-                          className="border border-border bg-accent px-2 py-1 text-xs text-accent-foreground shadow-sm active:shadow-none transition-colors hover:bg-accent/90"
+                          disabled={isGenerating}
+                          className="border border-border bg-accent px-2 py-1 text-xs text-accent-foreground shadow-sm active:shadow-none transition-colors hover:bg-accent/90 disabled:opacity-60 disabled:cursor-not-allowed"
                         >
                           Rollback to this version
                         </button>
@@ -211,7 +228,7 @@ const SideBar = ({
         {/* Input area */}
         <form
           onKeyDown={(e) => {
-            if (e.key === "Enter") {
+            if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               handleRevisions(e);
             }

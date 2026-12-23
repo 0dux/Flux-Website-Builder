@@ -1,6 +1,6 @@
 import { Request, Response } from "express";
 import openai from "../config/openai.js";
-import { generateRevisionHtml } from "../lib/codegen.js";
+import { generateCreationHtml, generateRevisionHtml } from "../lib/codegen.js";
 import { prisma } from "../lib/prisma.js";
 
 const INTERNAL_ERROR_MESSAGE = "Something went wrong. Please try again.";
@@ -10,9 +10,23 @@ const REVISION_FAILURE_MESSAGE =
 export const makeRevisions = async (req: Request, res: Response) => {
   const userId = req.userId;
   let creditsDeducted = false;
+  const refundCreditsOnce = async () => {
+    if (!userId || !creditsDeducted) return;
+    creditsDeducted = false;
+    await prisma.user.update({
+      where: { id: userId },
+      data: { credits: { increment: 5 } },
+    });
+  };
   try {
     const { projectId } = req.params;
     const { message } = req.body;
+
+    if (!userId) {
+      return res.status(401).json({
+        message: "Unauthorized user.",
+      });
+    }
 
     if (!projectId || typeof projectId !== "string") {
       return res.status(400).json({
@@ -24,19 +38,13 @@ export const makeRevisions = async (req: Request, res: Response) => {
       where: { id: userId },
     });
 
-    if (!userId || !user) {
+    if (!user) {
       return res.status(401).json({
         message: "Unauthorized user.",
       });
     }
 
-    if (user.credits < 5) {
-      return res.status(403).json({
-        message: "Not enough credits",
-      });
-    }
-
-    if (!message || message.trim() === "") {
+    if (typeof message !== "string" || !message.trim()) {
       return res.status(400).json({
         message: "Enter a valid prompt.",
       });
@@ -55,19 +63,27 @@ export const makeRevisions = async (req: Request, res: Response) => {
       });
     }
 
+    const creditUpdate = await prisma.user.updateMany({
+      where: { id: userId, credits: { gte: 5 } },
+      data: { credits: { decrement: 5 } },
+    });
+
+    if (creditUpdate.count === 0) {
+      return res.status(403).json({
+        message: "Not enough credits",
+      });
+    }
+    creditsDeducted = true;
+
+    const trimmedMessage = message.trim();
+
     await prisma.conversation.create({
       data: {
         role: "user",
-        content: message,
+        content: trimmedMessage,
         projectId,
       },
     });
-
-    await prisma.user.update({
-      where: { id: userId },
-      data: { credits: { decrement: 5 } },
-    });
-    creditsDeducted = true;
 
     const promptEnhanceResponse = await openai.chat.completions.create({
       model: "nvidia/nemotron-3-super-120b-a12b:free",
@@ -86,23 +102,28 @@ Return ONLY the enhanced request, nothing else. Keep it concise (1-2 sentences).
         },
         {
           role: "user",
-          content: `User request :: "${message}"`,
+          content: `User request :: "${trimmedMessage}"`,
         },
       ],
-      max_tokens: 300,
+      max_tokens: 1500,
     });
 
     const enhancedPrompt =
-      promptEnhanceResponse?.choices?.[0]?.message?.content;
+      promptEnhanceResponse?.choices?.[0]?.message?.content?.trim();
 
     if (!enhancedPrompt) {
       console.error(
         "error:: Prompt enhancement returned no content. Full API response:",
         JSON.stringify(promptEnhanceResponse, null, 2),
       );
-      await prisma.user.update({
-        where: { id: userId },
-        data: { credits: { increment: 5 } },
+      await refundCreditsOnce();
+      await prisma.conversation.create({
+        data: {
+          role: "assistant",
+          content:
+            "Prompt enhancement failed. Your deducted credits have been refunded. Please try again.",
+          projectId,
+        },
       });
       return res.status(500).json({
         message: REVISION_FAILURE_MESSAGE,
@@ -125,33 +146,36 @@ Return ONLY the enhanced request, nothing else. Keep it concise (1-2 sentences).
       },
     });
 
+    const hasExistingCode = Boolean(currentProject.current_code?.trim());
+    const onRetryNotice = async (reason: string) => {
+      await prisma.conversation.create({
+        data: {
+          role: "assistant",
+          content:
+            reason === "RECITATION"
+              ? "The first attempt was blocked by the originality filter, retrying with a fallback..."
+              : "The first attempt didn't produce a complete website, retrying with a fallback...",
+          projectId,
+        },
+      });
+    };
+
     let code: string;
     try {
-      const result = await generateRevisionHtml(
-        currentProject.current_code || "",
-        enhancedPrompt || "",
-        async () => {
-          await prisma.conversation.create({
-            data: {
-              role: "assistant",
-              content:
-                "The first attempt was blocked by the originality filter, retrying with a fallback...",
-              projectId,
-            },
-          });
-        },
-      );
+      const result = hasExistingCode
+        ? await generateRevisionHtml(
+            currentProject.current_code!,
+            enhancedPrompt,
+            onRetryNotice,
+          )
+        : await generateCreationHtml(enhancedPrompt, onRetryNotice);
       code = result.code;
     } catch (codegenError: any) {
       console.error(
         "error:: Revision code generation failed after all attempts:",
         codegenError.message,
       );
-      await prisma.user.update({
-        where: { id: userId },
-        data: { credits: { increment: 5 } },
-      });
-      creditsDeducted = false;
+      await refundCreditsOnce();
       await prisma.conversation.create({
         data: {
           role: "assistant",
@@ -159,7 +183,7 @@ Return ONLY the enhanced request, nothing else. Keep it concise (1-2 sentences).
           projectId,
         },
       });
-      return res.status(403).json({
+      return res.status(500).json({
         message: REVISION_FAILURE_MESSAGE,
       });
     }
@@ -167,7 +191,7 @@ Return ONLY the enhanced request, nothing else. Keep it concise (1-2 sentences).
     const version = await prisma.version.create({
       data: {
         code,
-        description: "Changes made",
+        description: hasExistingCode ? "Changes made" : "Initial version",
         projectId,
       },
     });
@@ -191,13 +215,10 @@ Return ONLY the enhanced request, nothing else. Keep it concise (1-2 sentences).
       message: "Changes made succesfully",
     });
   } catch (error: any) {
-    if (userId && creditsDeducted) {
-      await prisma.user.update({
-        where: { id: userId },
-        data: {
-          credits: { increment: 5 },
-        },
-      });
+    try {
+      await refundCreditsOnce();
+    } catch (refundError: any) {
+      console.error("Failed to refund credits:: ", refundError.message);
     }
     console.error(
       "makeRevisions error:: ",
@@ -419,7 +440,7 @@ export const saveProjectCode = async (req: Request, res: Response) => {
     }
 
     const { code } = req.body;
-    if (!code) {
+    if (typeof code !== "string" || !code.trim()) {
       return res.status(400).json({ message: "Code is required" });
     }
 

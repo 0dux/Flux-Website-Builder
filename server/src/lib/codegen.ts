@@ -1,6 +1,6 @@
 import openai from "../config/openai.js";
 
-export const PRIMARY_MODEL = "google/gemini-3-flas  h-preview";
+export const PRIMARY_MODEL = "google/gemini-3-flash-preview";
 export const FALLBACK_MODEL = "nvidia/nemotron-3-super-120b-a12b:free";
 
 const AI_STUDIO_PROVIDER = {
@@ -17,6 +17,7 @@ export interface CodegenAttempt {
   finishReason: string | undefined;
   nativeFinishReason: string | undefined;
   generationId: string | undefined;
+  errorMessage: string | undefined;
 }
 
 export function cleanCode(raw: string): string {
@@ -34,11 +35,20 @@ export function isCompleteHtml(code: string): boolean {
 
 function getChoiceMeta(response: any): Omit<CodegenAttempt, "code"> {
   const choice = response?.choices?.[0] as any;
+  const errorMessage =
+    typeof response?.error?.message === "string"
+      ? response.error.message
+      : undefined;
   return {
     model: (response?.model as string) || "",
     finishReason: choice?.finish_reason as string | undefined,
-    nativeFinishReason: (choice?.native_finish_reason as string | undefined) || (response?.native_finish_reason as string | undefined),
-    generationId: (response?.id as string | undefined) || (response?.generation_id as string | undefined),
+    nativeFinishReason:
+      (choice?.native_finish_reason as string | undefined) ||
+      (response?.native_finish_reason as string | undefined),
+    generationId:
+      (response?.id as string | undefined) ||
+      (response?.generation_id as string | undefined),
+    errorMessage,
   };
 }
 
@@ -133,6 +143,7 @@ async function singleAttempt(args: {
 }
 
 function shouldDiscard(attempt: CodegenAttempt): string | null {
+  if (attempt.errorMessage) return `api-error:${attempt.errorMessage}`;
   if (!attempt.code) return "empty-content";
   if (attempt.finishReason === "error") {
     if (attempt.nativeFinishReason === "RECITATION") return "RECITATION";
@@ -145,178 +156,151 @@ function shouldDiscard(attempt: CodegenAttempt): string | null {
   return null;
 }
 
-export async function generateCreationHtml(
-  enhancedPrompt: string,
-  onRetryNotice?: () => Promise<void> | void,
+interface AttemptSpec {
+  stage: string;
+  model: string;
+  messages: Array<{ role: "system" | "user"; content: string }>;
+  temperature: number;
+  useAiStudioPin: boolean;
+}
+
+async function runWithFallback(
+  attempts: AttemptSpec[],
+  onRetryNotice?: (reason: string) => Promise<void> | void,
 ): Promise<CodegenAttempt> {
   let lastReason = "unknown";
   let notified = false;
-  const notify = async () => {
+
+  const notify = async (reason: string) => {
     if (!notified && onRetryNotice) {
       notified = true;
-      await onRetryNotice();
+      await onRetryNotice(reason);
     }
   };
 
-  // Attempt 1: AI Studio, temp 0.9
-  const a1 = await singleAttempt({
-    stage: "creation-primary",
-    model: PRIMARY_MODEL,
-    messages: [
-      { role: "system", content: creationSystemPrompt(enhancedPrompt) },
-      { role: "user", content: enhancedPrompt || "" },
-    ],
-    temperature: 0.9,
-    useAiStudioPin: true,
-  });
-  if (!shouldDiscard(a1)) return a1;
-  lastReason = shouldDiscard(a1) || lastReason;
-  console.error(
-    "codegen::discarded creation-primary. Reason:",
-    lastReason,
-    "finish:",
-    a1.finishReason,
-    "native:",
-    a1.nativeFinishReason,
-  );
-  await notify();
+  for (let i = 0; i < attempts.length; i++) {
+    const spec = attempts[i];
+    try {
+      const attempt = await singleAttempt(spec);
+      const discardReason = shouldDiscard(attempt);
+      if (!discardReason) return attempt;
+      lastReason = discardReason;
+      console.error(
+        `codegen::discarded ${spec.stage}. Reason:`,
+        lastReason,
+        "finish:",
+        attempt.finishReason,
+        "native:",
+        attempt.nativeFinishReason,
+      );
+    } catch (error: any) {
+      lastReason = error?.message || "request-failed";
+      console.error(
+        `codegen::error ${spec.stage}. Reason:`,
+        lastReason,
+      );
+    }
 
-  // Attempt 2: AI Studio retry, temp 1.0 + originality nudge
-  const a2 = await singleAttempt({
-    stage: "creation-retry",
-    model: PRIMARY_MODEL,
-    messages: [
-      { role: "system", content: creationSystemPrompt(enhancedPrompt) },
-      {
-        role: "user",
-        content: `${enhancedPrompt || ""}\n\nPlease rewrite with fully original wording and structure.`,
-      },
-    ],
-    temperature: 1.0,
-    useAiStudioPin: true,
-  });
-  if (!shouldDiscard(a2)) return a2;
-  lastReason = shouldDiscard(a2) || lastReason;
-  console.error(
-    "codegen::discarded creation-retry. Reason:",
-    lastReason,
-    "finish:",
-    a2.finishReason,
-    "native:",
-    a2.nativeFinishReason,
-  );
-
-  // Attempt 3: free fallback (Nemotron) — no Vertex, no cost
-  const a3 = await singleAttempt({
-    stage: "creation-fallback-nemotron",
-    model: FALLBACK_MODEL,
-    messages: [
-      { role: "system", content: creationSystemPrompt(enhancedPrompt) },
-      { role: "user", content: enhancedPrompt || "" },
-    ],
-    temperature: 0.9,
-    useAiStudioPin: false,
-  });
-  if (!shouldDiscard(a3)) return a3;
-  lastReason = shouldDiscard(a3) || lastReason;
-  console.error(
-    "codegen::discarded creation-fallback. Reason:",
-    lastReason,
-    "finish:",
-    a3.finishReason,
-    "native:",
-    a3.nativeFinishReason,
-  );
+    if (i < attempts.length - 1) {
+      await notify(lastReason);
+    }
+  }
 
   const err: any = new Error(`Code generation failed (${lastReason}).`);
   err.discardReason = lastReason;
   throw err;
 }
 
+export async function generateCreationHtml(
+  enhancedPrompt: string,
+  onRetryNotice?: (reason: string) => Promise<void> | void,
+): Promise<CodegenAttempt> {
+  return runWithFallback(
+    [
+      // Attempt 1: AI Studio, temp 0.9
+      {
+        stage: "creation-primary",
+        model: PRIMARY_MODEL,
+        messages: [
+          { role: "system", content: creationSystemPrompt(enhancedPrompt) },
+          { role: "user", content: enhancedPrompt || "" },
+        ],
+        temperature: 0.9,
+        useAiStudioPin: true,
+      },
+      // Attempt 2: AI Studio retry, temp 1.0 + originality nudge
+      {
+        stage: "creation-retry",
+        model: PRIMARY_MODEL,
+        messages: [
+          { role: "system", content: creationSystemPrompt(enhancedPrompt) },
+          {
+            role: "user",
+            content: `${enhancedPrompt || ""}\n\nPlease rewrite with fully original wording and structure.`,
+          },
+        ],
+        temperature: 1.0,
+        useAiStudioPin: true,
+      },
+      // Attempt 3: free fallback (Nemotron) — no Vertex, no cost
+      {
+        stage: "creation-fallback-nemotron",
+        model: FALLBACK_MODEL,
+        messages: [
+          { role: "system", content: creationSystemPrompt(enhancedPrompt) },
+          { role: "user", content: enhancedPrompt || "" },
+        ],
+        temperature: 0.9,
+        useAiStudioPin: false,
+      },
+    ],
+    onRetryNotice,
+  );
+}
+
 export async function generateRevisionHtml(
   currentCode: string,
   enhancedPrompt: string,
-  onRetryNotice?: () => Promise<void> | void,
+  onRetryNotice?: (reason: string) => Promise<void> | void,
 ): Promise<CodegenAttempt> {
-  let lastReason = "unknown";
-  let notified = false;
-  const notify = async () => {
-    if (!notified && onRetryNotice) {
-      notified = true;
-      await onRetryNotice();
-    }
-  };
-
   const userContent = `Here is the current website code:"${currentCode}" The user wants this change:"${enhancedPrompt}"`;
 
-  const a1 = await singleAttempt({
-    stage: "revision-primary",
-    model: PRIMARY_MODEL,
-    messages: [
-      { role: "system", content: revisionSystemPrompt() },
-      { role: "user", content: userContent },
-    ],
-    temperature: 0.9,
-    useAiStudioPin: true,
-  });
-  if (!shouldDiscard(a1)) return a1;
-  lastReason = shouldDiscard(a1) || lastReason;
-  console.error(
-    "codegen::discarded revision-primary. Reason:",
-    lastReason,
-    "finish:",
-    a1.finishReason,
-    "native:",
-    a1.nativeFinishReason,
-  );
-  await notify();
-
-  const a2 = await singleAttempt({
-    stage: "revision-retry",
-    model: PRIMARY_MODEL,
-    messages: [
-      { role: "system", content: revisionSystemPrompt() },
+  return runWithFallback(
+    [
       {
-        role: "user",
-        content: `${userContent}\n\nApply with fully original wording and structure.`,
+        stage: "revision-primary",
+        model: PRIMARY_MODEL,
+        messages: [
+          { role: "system", content: revisionSystemPrompt() },
+          { role: "user", content: userContent },
+        ],
+        temperature: 0.9,
+        useAiStudioPin: true,
+      },
+      {
+        stage: "revision-retry",
+        model: PRIMARY_MODEL,
+        messages: [
+          { role: "system", content: revisionSystemPrompt() },
+          {
+            role: "user",
+            content: `${userContent}\n\nApply with fully original wording and structure.`,
+          },
+        ],
+        temperature: 1.0,
+        useAiStudioPin: true,
+      },
+      {
+        stage: "revision-fallback-nemotron",
+        model: FALLBACK_MODEL,
+        messages: [
+          { role: "system", content: revisionSystemPrompt() },
+          { role: "user", content: userContent },
+        ],
+        temperature: 0.9,
+        useAiStudioPin: false,
       },
     ],
-    temperature: 1.0,
-    useAiStudioPin: true,
-  });
-  if (!shouldDiscard(a2)) return a2;
-  lastReason = shouldDiscard(a2) || lastReason;
-  console.error(
-    "codegen::discarded revision-retry. Reason:",
-    lastReason,
-    "finish:",
-    a2.finishReason,
-    "native:",
-    a2.nativeFinishReason,
+    onRetryNotice,
   );
-
-  const a3 = await singleAttempt({
-    stage: "revision-fallback-nemotron",
-    model: FALLBACK_MODEL,
-    messages: [
-      { role: "system", content: revisionSystemPrompt() },
-      { role: "user", content: userContent },
-    ],
-    temperature: 0.9,
-    useAiStudioPin: false,
-  });
-  if (!shouldDiscard(a3)) return a3;
-  lastReason = shouldDiscard(a3) || lastReason;
-  console.error(
-    "codegen::discarded revision-fallback. Reason:",
-    lastReason,
-    "finish:",
-    a3.finishReason,
-    "native:",
-    a3.nativeFinishReason,
-  );
-
-  const err: any = new Error(`Code generation failed (${lastReason}).`);
-  err.discardReason = lastReason;
-  throw err;
 }

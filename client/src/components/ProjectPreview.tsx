@@ -56,8 +56,11 @@ const ProjectPreview = forwardRef<ProjectPreviewRef, ProjectPreviewProps>(
         const doc = iframeRef.current?.contentDocument;
         if (!doc) return undefined;
 
+        // Clone so saving/downloading does not strip preview styles/scripts from the live iframe
+        const clone = doc.documentElement.cloneNode(true) as HTMLElement;
+
         // 1. Remove our selection class / attributes / outline from all elements
-        doc
+        clone
           .querySelectorAll(".ai-selected-element, [data-ai-selected]")
           .forEach((el) => {
             el.classList.remove("ai-selected-element");
@@ -65,21 +68,19 @@ const ProjectPreview = forwardRef<ProjectPreviewRef, ProjectPreviewProps>(
             (el as HTMLElement).style.outline = "";
           });
 
-        // 2. Remove injected style + script from the document
-        const previewStyle = doc.getElementById("ai-preview-style");
-        if (previewStyle) previewStyle.remove();
+        // 2. Remove injected style + script from the cloned document
+        clone.querySelector("#ai-preview-style")?.remove();
+        clone.querySelector("#ai-preview-script")?.remove();
 
-        const previewScript = doc.getElementById("ai-preview-script");
-        if (previewScript) previewScript.remove();
-
-        // 3. Serialize clean HTML
-        const html = doc.documentElement.outerHTML;
-        return html;
+        // 3. Serialize clean HTML with doctype to preserve standards mode
+        return `<!DOCTYPE html>\n${clone.outerHTML}`;
       },
     }));
 
     useEffect(() => {
       const handleMessage = (event: MessageEvent) => {
+        if (event.source !== iframeRef.current?.contentWindow) return;
+        if (!event.data || typeof event.data !== "object") return;
         if (event.data.type === "ELEMENT_SELECTED") {
           setSelectedElement(event.data.payload);
         } else if (event.data.type === "CLEAR_SELECTION") {
@@ -95,11 +96,10 @@ const ProjectPreview = forwardRef<ProjectPreviewRef, ProjectPreviewProps>(
 
       if (!showEditorPanel) return html;
 
-      if (html.includes("<body/>")) {
-        return html.replace("<body/>", iframeScript + "<body/>");
-      } else {
-        return html + iframeScript;
+      if (/<\/body>/i.test(html)) {
+        return html.replace(/<\/body>/i, () => `${iframeScript}</body>`);
       }
+      return html + iframeScript;
     };
     return (
       <div className="relative h-full overflow-hidden border border-border bg-card shadow-md max-sm:ml-2">
