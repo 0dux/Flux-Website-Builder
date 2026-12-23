@@ -1,9 +1,9 @@
-import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '@prisma/client';
-const connectionString = `${process.env.DATABASE_URL}`
+import { PrismaPg } from "@prisma/adapter-pg";
+import envs from "../config/env.js";
+import { PrismaClient } from "../generated/prisma/client.js";
 
-const adapter = new PrismaPg({ connectionString })
-const prisma = new PrismaClient({ adapter })
+const adapter = new PrismaPg({ connectionString: envs.DATABASE_URL });
+const prisma = new PrismaClient({ adapter });
 
 export { prisma };
 

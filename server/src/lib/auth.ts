@@ -36,7 +36,7 @@ export const auth = betterAuth({
         name: "auth_session",
         attributes: {
           httpOnly: true,
-          secure: envs.NODE_ENV === "PRODUCTION",
+          secure: envs.NODE_ENV.toLowerCase() === "production",
           // "lax" works because requests go through the Vercel proxy (same-origin)
           sameSite: "lax",
           path: "/",

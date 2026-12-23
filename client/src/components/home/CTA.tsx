@@ -23,7 +23,7 @@ const CTA = () => {
   const { data: session } = authClient.useSession();
   const navigate = useNavigate();
 
-  const onSubmitHandler = async (e: React.FormEvent) => {
+  const onSubmitHandler = async (e: React.SyntheticEvent) => {
     e.preventDefault();
 
     try {
