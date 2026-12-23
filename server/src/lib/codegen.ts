@@ -3,7 +3,7 @@ import openai from "../config/openai.js";
 export const PRIMARY_MODEL = "nvidia/nemotron-3.5-super-vl:free";
 export const FALLBACK_MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free";
 
-const MAX_TOKENS = 8000;
+const MAX_TOKENS = 10000;
 const MIN_HTML_LENGTH = 1500;
 
 export interface CodegenAttempt {
