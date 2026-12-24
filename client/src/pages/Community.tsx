@@ -2,7 +2,7 @@ import { ProjectThumbnail } from "@/components/ProjectThumbnail";
 import { Button } from "@/components/ui/button";
 import api from "@/configs/axios";
 import { EASE_OUT, fadeUp } from "@/lib/motion";
-import { ArrowUpRight, Compass, Plus } from "lucide-react";
+import { ArrowUpRight, Compass, Plus, RefreshCw } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -19,14 +19,18 @@ const SKELETON_COUNT = 6;
 
 const Community = () => {
   const [isLoading, setIsLoading] = useState(true);
+  const [hasError, setHasError] = useState(false);
   const [projects, setProjects] = useState<Project[]>([]);
   const navigate = useNavigate();
 
   const fetchAllProjects = async () => {
+    setIsLoading(true);
+    setHasError(false);
     try {
       const { data } = await api.get("/api/v1/project/published");
       setProjects(data.projects);
     } catch (error: any) {
+      setHasError(true);
       console.error(error);
       toast.error(error?.response?.data?.message || error.message);
     } finally {
@@ -171,6 +175,31 @@ const Community = () => {
               );
             })}
           </div>
+        ) : hasError ? (
+          <motion.div
+            {...fadeUp(0.08, 12)}
+            className="mx-auto flex max-w-md flex-col items-center justify-center rounded-3xl border border-dashed border-border-strong/70 bg-card/60 px-6 py-20 text-center"
+          >
+            <div className="flex size-14 items-center justify-center rounded-2xl border border-border bg-muted text-muted-foreground shadow-2xs">
+              <Compass size={24} strokeWidth={1.6} aria-hidden="true" />
+            </div>
+            <h2 className="mt-5 text-xl font-semibold tracking-tight text-foreground">
+              Couldn&apos;t load community sites
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+              The server appears unreachable right now. Try refreshing in a
+              moment.
+            </p>
+            <Button
+              variant="primary"
+              size="lg"
+              onClick={fetchAllProjects}
+              className="mt-6"
+            >
+              <RefreshCw size={15} strokeWidth={2} aria-hidden="true" />
+              <span>Try again</span>
+            </Button>
+          </motion.div>
         ) : (
           <motion.div
             {...fadeUp(0.08, 12)}

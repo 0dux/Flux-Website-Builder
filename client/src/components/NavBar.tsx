@@ -29,7 +29,7 @@ const NavBar = () => {
   const { data: session, isPending } = authClient.useSession();
   const navLinks = [
     { label: "Home", to: "/" },
-    { label: "Features", to: "#features" },
+    { label: "Features", to: "/#features" },
     ...(session?.user ? [{ label: "My Projects", to: "/projects" }] : []),
     { label: "Community", to: "/community" },
   ];
@@ -134,7 +134,7 @@ const NavBar = () => {
 
   const isLinkActive = (to: string) => {
     if (to === "/") return location.pathname === "/" && !location.hash;
-    if (to === "#features") {
+    if (to === "/#features") {
       return location.pathname === "/" && location.hash === "#features";
     }
     return location.pathname === to || location.pathname.startsWith(`${to}/`);
@@ -172,9 +172,9 @@ const NavBar = () => {
               transition={SPRING_SNAPPY}
               src={assets.logo}
               alt="FLUX"
-              width={116}
-              height={32}
-              className="h-6 w-auto object-contain mix-blend-multiply sm:h-7"
+              width={128}
+              height={36}
+              className="h-7 w-auto object-contain mix-blend-multiply sm:h-8"
             />
           </Link>
 
@@ -187,7 +187,7 @@ const NavBar = () => {
                   key={to}
                   to={to}
                   onClick={
-                    to === "#features"
+                    to === "/#features"
                       ? (e) => {
                           e.preventDefault();
                           handleFeaturesClick();
@@ -318,7 +318,7 @@ const NavBar = () => {
                       <Link
                         to={to}
                         onClick={
-                          to === "#features"
+                          to === "/#features"
                             ? (e) => {
                                 e.preventDefault();
                                 setMenuOpen(false);

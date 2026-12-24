@@ -25,8 +25,8 @@ const Demo = () => {
         </motion.div>
 
         <motion.div
-          {...revealUp(0.1)}
-          className="mt-12 overflow-hidden rounded-3xl border border-border bg-card shadow-xl"
+          {...revealUp(0.08)}
+          className="mt-12 overflow-hidden rounded-2xl border border-border bg-card shadow-xl sm:rounded-3xl"
         >
           {/* Minimal window bar */}
           <div className="flex items-center justify-between gap-3 border-b border-border bg-muted/50 px-4 py-3 sm:px-5">
@@ -43,9 +43,9 @@ const Demo = () => {
           </div>
 
           {/* Embedded video */}
-          <div className="relative aspect-video w-full bg-muted">
+          <div className="relative aspect-video w-full overflow-hidden rounded-b-2xl bg-muted sm:rounded-b-3xl">
             <iframe
-              className="absolute inset-0 h-full w-full"
+              className="absolute inset-0 h-full w-full border-0"
               src="https://www.youtube.com/embed/HOjH3C0DaaQ?si=nKbxM7P9YE9Us2n4"
               title="Flux Demo Video"
               loading="lazy"

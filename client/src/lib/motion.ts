@@ -26,23 +26,23 @@ export const VIEWPORT_ONCE: ViewportOptions = {
   amount: "some",
 };
 
-export const fadeUp = (delay = 0, distance = 16) => ({
+export const fadeUp = (delay = 0, distance = 14) => ({
   initial: { opacity: 0, y: distance },
   animate: { opacity: 1, y: 0 },
   transition: {
-    duration: 0.5,
+    duration: 0.42,
     ease: EASE_OUT,
     delay,
   },
 });
 
-export const revealUp = (delay = 0, distance = 18) => ({
+export const revealUp = (delay = 0, distance = 12) => ({
   initial: { opacity: 0, y: distance },
   whileInView: { opacity: 1, y: 0 },
   viewport: VIEWPORT_ONCE,
   transition: {
-    duration: 0.52,
+    duration: 0.36,
     ease: EASE_OUT,
-    delay,
+    delay: Math.min(delay, 0.12),
   },
 });
