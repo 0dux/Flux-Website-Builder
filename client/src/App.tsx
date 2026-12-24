@@ -1,6 +1,6 @@
 import { Route, Routes, useLocation } from "react-router-dom";
-import { Toaster } from "sonner";
 import NavBar from "./components/NavBar";
+import { Toaster } from "./components/ui/sonner";
 import { useHealthCheck } from "./hooks/useHealthCheck";
 import AuthPage from "./pages/auth/AuthPage";
 import Community from "./pages/Community";
@@ -19,15 +19,12 @@ const App = () => {
     (pathname.startsWith("/projects/") && pathname !== "/projects") ||
     pathname.startsWith("/view/") ||
     pathname.startsWith("/preview/");
+
   return (
-    <div className="min-h-screen w-full relative">
+    <div className="relative flex min-h-dvh w-full flex-col bg-background text-foreground">
       <Toaster />
-      {!hideNavBar && (
-        <>
-          <NavBar />
-        </>
-      )}
-      <main className={`flex-1 ${hideNavBar ? "pt-0" : "pt-16"}`}>
+      {!hideNavBar ? <NavBar /> : null}
+      <main className={`flex-1 ${hideNavBar ? "pt-0" : "pt-20"}`}>
         <Routes>
           <Route path={"/"} element={<Home />} />
           <Route path={"/prompt"} element={<Prompt />} />

@@ -1,14 +1,16 @@
 import api from "@/configs/axios";
 import { authClient } from "@/lib/auth-client";
+import { EASE_OUT, SPRING_SNAPPY } from "@/lib/motion";
 import { UserButton } from "@daveyplate/better-auth-ui";
-import { motion } from "motion/react";
+import { ArrowRight, Menu, Sparkles, X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { assets } from "../assets/assets";
 
-const HIDE_AFTER_PX = 80; // accumulated downward px before hiding
-const SHOW_AFTER_PX = 30; // accumulated upward px before showing
+const HIDE_AFTER_PX = 96;
+const SHOW_AFTER_PX = 28;
 
 const NavBar = () => {
   const navigate = useNavigate();
@@ -16,12 +18,11 @@ const NavBar = () => {
 
   const [credits, setCredits] = useState<number | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-
   const [visible, setVisible] = useState(true);
   const [scrolled, setScrolled] = useState(false);
+
   const lastScrollY = useRef(0);
   const ticking = useRef(false);
-
   const accumulatedDown = useRef(0);
   const accumulatedUp = useRef(0);
 
@@ -38,7 +39,11 @@ const NavBar = () => {
       const { data } = await api.get("/api/v1/user/credits");
       setCredits(data.credits);
     } catch (error: any) {
-      toast.error(error?.reponse?.data?.message || error.message);
+      toast.error(
+        error?.response?.data?.message ||
+          error?.reponse?.data?.message ||
+          error.message,
+      );
       console.error(error);
     }
   };
@@ -52,7 +57,7 @@ const NavBar = () => {
           document
             .getElementById("features")
             ?.scrollIntoView({ behavior: "smooth", block: "start" });
-        }, 100);
+        }, 120);
       });
 
       return;
@@ -70,6 +75,26 @@ const NavBar = () => {
   }, [session?.user]);
 
   useEffect(() => {
+    setMenuOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    window.addEventListener("keydown", handleKey);
+
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", handleKey);
+    };
+  }, [menuOpen]);
+
+  useEffect(() => {
     const handleScroll = () => {
       if (ticking.current) return;
       ticking.current = true;
@@ -78,22 +103,19 @@ const NavBar = () => {
         const currentScrollY = window.scrollY;
         const diff = currentScrollY - lastScrollY.current;
 
-        setScrolled(currentScrollY > 20);
+        setScrolled(currentScrollY > 24);
 
-        if (currentScrollY < 10) {
-          // Always show at the very top
+        if (currentScrollY < 16 || menuOpen) {
           setVisible(true);
           accumulatedDown.current = 0;
           accumulatedUp.current = 0;
         } else if (diff > 0) {
-          // Scrolling down — accumulate and reset up counter
           accumulatedDown.current += diff;
           accumulatedUp.current = 0;
           if (accumulatedDown.current > HIDE_AFTER_PX) {
             setVisible(false);
           }
         } else if (diff < 0) {
-          // Scrolling up — accumulate and reset down counter
           accumulatedUp.current += Math.abs(diff);
           accumulatedDown.current = 0;
           if (accumulatedUp.current > SHOW_AFTER_PX) {
@@ -108,176 +130,240 @@ const NavBar = () => {
 
     window.addEventListener("scroll", handleScroll, { passive: true });
     return () => window.removeEventListener("scroll", handleScroll);
-  }, []);
+  }, [menuOpen]);
+
+  const isLinkActive = (to: string) => {
+    if (to === "/") return location.pathname === "/" && !location.hash;
+    if (to === "#features") {
+      return location.pathname === "/" && location.hash === "#features";
+    }
+    return location.pathname === to || location.pathname.startsWith(`${to}/`);
+  };
 
   return (
     <>
-      <motion.nav
-        initial={{ y: 0, opacity: 1 }}
-        animate={{
-          y: visible ? 0 : "-100%",
-          opacity: visible ? 1 : 0,
-        }}
-        transition={{
-          duration: 0.35,
-          ease: [0.25, 0.46, 0.45, 0.94],
-        }}
-        className={`z-50 fixed top-0 left-0 right-0 flex items-center justify-between w-full py-3 px-4 md:px-16 lg:px-24 xl:px-32 border-b min-h-16 border-2 text-foreground transition-all duration-300 ${scrolled ? "backdrop-blur-md" : ""}`}
-      >
-        <Link to="/" className="flex items-center">
-          <motion.img
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.95 }}
-            transition={{ type: "spring", stiffness: 400, damping: 20 }}
-            className="h-4 w-auto origin-left scale-165 object-contain sm:h-8"
-            src={assets.logo}
-            alt="Flux Logo"
-          />
-        </Link>
-
-        <div className="hidden md:flex items-center gap-8 transition duration-500">
-          {navLinks.map(({ label, to }) => (
-            <motion.div
-              key={to}
-              whileHover={{ y: -1 }}
-              transition={{ type: "spring", stiffness: 400, damping: 20 }}
-            >
-              <Link
-                to={to}
-                onClick={
-                  to === "#features"
-                    ? (e) => {
-                        e.preventDefault();
-                        handleFeaturesClick();
-                      }
-                    : undefined
-                }
-                className="border-b-2 border-transparent px-1 py-1 text-foreground/80 transition-all duration-200 hover:border-foreground hover:text-foreground"
-              >
-                {label}
-              </Link>
-            </motion.div>
-          ))}
-        </div>
-
-        <div className="flex items-center gap-3">
-          {isPending ? (
-            <div className="w-24 h-8 bg-muted rounded-full animate-pulse" />
-          ) : !session?.user ? (
-            <motion.button
-              onClick={() => navigate("/auth/signin")}
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.96 }}
-              transition={{ type: "spring", stiffness: 400, damping: 20 }}
-              className="px-6 py-1.5 max-sm:text-sm bg-accent hover:bg-accent/90 text-accent-foreground transition-colors border border-border shadow-sm active:shadow-none"
-            >
-              Get started
-            </motion.button>
-          ) : (
-            <>
-              <button className="border border-border bg-muted shadow-sm active:shadow-none px-5 py-1 text-xs sm:text-sm">
-                Credits <span className="text-accent">{credits ?? "..."}</span>
-              </button>
-              <UserButton size="icon" />
-            </>
-          )}
-
-          {/* Mobile menu toggle */}
-          <motion.button
-            id="open-menu"
-            className="md:hidden"
-            onClick={() => setMenuOpen(true)}
-            whileHover={{ scale: 1.1 }}
-            whileTap={{ scale: 0.9 }}
-            transition={{ type: "spring", stiffness: 400, damping: 20 }}
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="26"
-              height="26"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M4 5h16" />
-              <path d="M4 12h16" />
-              <path d="M4 19h16" />
-            </svg>
-          </motion.button>
-        </div>
-      </motion.nav>
-
-      {/* Mobile Menu Overlay */}
-      {menuOpen && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.2 }}
-          className="fixed inset-0 z-100 backdrop-blur-md bg-background/70 text-foreground flex flex-col items-center justify-center text-lg gap-8 md:hidden"
+      <header className="pointer-events-none fixed inset-x-0 top-0 z-50 px-3 pt-3 sm:px-6">
+        <motion.nav
+          aria-label="Primary navigation"
+          initial={false}
+          animate={{
+            y: visible ? 0 : -88,
+            opacity: visible ? 1 : 0,
+          }}
+          transition={{
+            duration: 0.28,
+            ease: EASE_OUT,
+          }}
+          className={`pointer-events-auto mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 rounded-2xl px-4 transition-[background-color,border-color,box-shadow] duration-200 sm:px-5 ${
+            scrolled
+              ? "border border-border/90 bg-card/88 shadow-md backdrop-blur-xl"
+              : "border border-border/60 bg-background/72 shadow-2xs backdrop-blur-md"
+          }`}
         >
-          {navLinks.map(({ label, to }, i) => (
-            <motion.div
-              key={to}
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{
-                delay: i * 0.07,
-                type: "spring",
-                stiffness: 300,
-                damping: 24,
-              }}
-            >
-              <Link
-                to={to}
-                onClick={
-                  to === "#features"
-                    ? (e) => {
-                        e.preventDefault();
-                        setMenuOpen(false);
-                        handleFeaturesClick();
-                      }
-                    : () => setMenuOpen(false)
-                }
-                className="border-b-2 border-transparent px-2 py-2 text-foreground transition-all duration-200 hover:border-foreground hover:text-foreground"
-              >
-                {label}
-              </Link>
-            </motion.div>
-          ))}
-
-          <motion.button
-            initial={{ opacity: 0, scale: 0.8 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{
-              delay: 0.25,
-              type: "spring",
-              stiffness: 300,
-              damping: 20,
-            }}
-            className="active:ring-3 active:ring-foreground/20 active:shadow-none aspect-square size-10 p-1 items-center justify-center bg-background hover:bg-muted text-foreground rounded-md flex transition"
-            onClick={() => setMenuOpen(false)}
+          {/* Brand */}
+          <Link
+            to="/"
+            className="flex shrink-0 items-center rounded-lg py-1 pr-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+            aria-label="FLUX home"
           >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="24"
-              height="24"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+            <motion.img
+              whileHover={{ scale: 1.04 }}
+              whileTap={{ scale: 0.96 }}
+              transition={SPRING_SNAPPY}
+              src={assets.logo}
+              alt="FLUX"
+              width={116}
+              height={32}
+              className="h-6 w-auto object-contain mix-blend-multiply sm:h-7"
+            />
+          </Link>
+
+          {/* Desktop links */}
+          <div className="hidden items-center gap-1 md:flex">
+            {navLinks.map(({ label, to }) => {
+              const active = isLinkActive(to);
+              return (
+                <Link
+                  key={to}
+                  to={to}
+                  onClick={
+                    to === "#features"
+                      ? (e) => {
+                          e.preventDefault();
+                          handleFeaturesClick();
+                        }
+                      : undefined
+                  }
+                  aria-current={active ? "page" : undefined}
+                  className={`relative rounded-xl px-3.5 py-1.5 text-sm font-medium transition-colors duration-150 ${
+                    active
+                      ? "text-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {active ? (
+                    <motion.span
+                      layoutId="nav-active-pill"
+                      transition={SPRING_SNAPPY}
+                      aria-hidden="true"
+                      className="absolute inset-0 -z-10 rounded-xl bg-muted ring-1 ring-border/70"
+                    />
+                  ) : null}
+                  {label}
+                </Link>
+              );
+            })}
+          </div>
+
+          {/* Actions */}
+          <div className="flex shrink-0 items-center gap-2">
+            {isPending ? (
+              <div
+                aria-hidden="true"
+                className="h-8 w-24 animate-pulse rounded-full bg-muted"
+              />
+            ) : !session?.user ? (
+              <button
+                type="button"
+                onClick={() => navigate("/auth/signin")}
+                className="group inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground shadow-xs transition-[background-color,box-shadow,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-primary/90 hover:shadow-sm active:scale-[0.97]"
+              >
+                <span>Get started</span>
+                <ArrowRight
+                  size={14}
+                  strokeWidth={2}
+                  aria-hidden="true"
+                  className="transition-transform duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-x-0.5"
+                />
+              </button>
+            ) : (
+              <>
+                <div
+                  className="inline-flex h-8.5 items-center gap-1.5 rounded-full border border-brand-border/80 bg-brand-soft px-3 text-xs font-medium text-foreground shadow-2xs sm:text-sm"
+                  aria-label={`${credits ?? "loading"} credits remaining`}
+                >
+                  <Sparkles
+                    size={13}
+                    strokeWidth={2}
+                    aria-hidden="true"
+                    className="text-brand-text"
+                  />
+                  <span className="font-mono text-xs font-medium tabular-nums">
+                    {credits ?? "—"}
+                  </span>
+                  <span className="hidden text-xs text-muted-foreground sm:inline">
+                    credits
+                  </span>
+                </div>
+                <UserButton size="icon" />
+              </>
+            )}
+
+            {/* Mobile toggle */}
+            <button
+              id="open-menu"
+              type="button"
+              onClick={() => setMenuOpen((open) => !open)}
+              aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"}
+              aria-expanded={menuOpen}
+              aria-controls="mobile-nav-drawer"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-border bg-card text-foreground shadow-2xs transition-[background-color,transform] duration-150 hover:bg-muted active:scale-[0.96] md:hidden"
             >
-              <path d="M18 6 6 18" />
-              <path d="m6 6 12 12" />
-            </svg>
-          </motion.button>
-        </motion.div>
-      )}
+              {menuOpen ? (
+                <X size={18} strokeWidth={1.9} aria-hidden="true" />
+              ) : (
+                <Menu size={18} strokeWidth={1.9} aria-hidden="true" />
+              )}
+            </button>
+          </div>
+        </motion.nav>
+      </header>
+
+      {/* Mobile Drawer */}
+      <AnimatePresence>
+        {menuOpen ? (
+          <div className="fixed inset-0 z-40 md:hidden">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.18, ease: EASE_OUT }}
+              onClick={() => setMenuOpen(false)}
+              className="absolute inset-0 bg-foreground/20 backdrop-blur-[2px]"
+            />
+
+            <motion.nav
+              id="mobile-nav-drawer"
+              aria-label="Mobile navigation"
+              initial={{ opacity: 0, y: -12, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -8, scale: 0.98 }}
+              transition={{ duration: 0.22, ease: EASE_OUT }}
+              className="relative mx-3 mt-20 overflow-hidden rounded-2xl border border-border bg-card p-2 shadow-xl"
+            >
+              <div className="flex flex-col gap-0.5">
+                {navLinks.map(({ label, to }, i) => {
+                  const active = isLinkActive(to);
+                  return (
+                    <motion.div
+                      key={to}
+                      initial={{ opacity: 0, x: -6 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{
+                        delay: i * 0.035,
+                        duration: 0.22,
+                        ease: EASE_OUT,
+                      }}
+                    >
+                      <Link
+                        to={to}
+                        onClick={
+                          to === "#features"
+                            ? (e) => {
+                                e.preventDefault();
+                                setMenuOpen(false);
+                                handleFeaturesClick();
+                              }
+                            : () => setMenuOpen(false)
+                        }
+                        className={`flex items-center justify-between rounded-xl px-4 py-3 text-base font-medium transition-colors ${
+                          active
+                            ? "bg-muted text-foreground"
+                            : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                        }`}
+                      >
+                        <span>{label}</span>
+                        {active ? (
+                          <span
+                            aria-hidden="true"
+                            className="h-1.5 w-1.5 rounded-full bg-accent"
+                          />
+                        ) : null}
+                      </Link>
+                    </motion.div>
+                  );
+                })}
+              </div>
+
+              {!isPending && !session?.user ? (
+                <div className="mt-2 border-t border-border pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      navigate("/auth/signin");
+                    }}
+                    className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+                  >
+                    <span>Get started free</span>
+                    <ArrowRight size={15} aria-hidden="true" />
+                  </button>
+                </div>
+              ) : null}
+            </motion.nav>
+          </div>
+        ) : null}
+      </AnimatePresence>
     </>
   );
 };
