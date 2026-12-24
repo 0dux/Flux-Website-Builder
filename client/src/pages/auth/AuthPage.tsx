@@ -104,12 +104,15 @@ export default function AuthPage() {
               className="h-8 w-auto object-contain mix-blend-multiply"
             />
           </div>
-          <div className="rounded-3xl border border-border bg-card/95 p-1 shadow-xl backdrop-blur-sm">
+          <div className="rounded-3xl border border-border bg-card/95 p-7 shadow-xl backdrop-blur-sm sm:p-8">
             <AuthView
               pathname={pathname}
               redirectTo="/"
               classNames={{
-                base: "border-0 bg-transparent shadow-none",
+                base: "w-full max-w-none border-0 bg-transparent p-0 shadow-none",
+                header: "px-0",
+                content: "px-0",
+                footer: "px-0",
               }}
             />
           </div>
