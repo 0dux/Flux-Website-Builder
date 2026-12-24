@@ -183,7 +183,7 @@ const Projects = () => {
   }
 
   return (
-    <div className="flex h-dvh w-full flex-col overflow-hidden bg-muted/45 text-foreground">
+    <div className="relative flex h-dvh w-full flex-col overflow-hidden bg-muted/45 text-foreground">
       {/* Studio Top Bar */}
       <header className="z-30 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card/95 px-3 py-2.5 backdrop-blur-md sm:h-14 sm:flex-nowrap sm:gap-4 sm:px-4 sm:py-0">
         {/* Left: Back + Brand + Project Title */}
@@ -343,7 +343,7 @@ const Projects = () => {
       </header>
 
       {/* Main Split Workspace */}
-      <div className="flex min-h-0 flex-1 gap-3 overflow-hidden p-2.5 sm:p-3">
+      <div className="relative flex min-h-0 flex-1 gap-3 overflow-hidden p-2.5 sm:p-3">
         <SideBar
           isMenuOpen={isMenuOpen}
           project={project}

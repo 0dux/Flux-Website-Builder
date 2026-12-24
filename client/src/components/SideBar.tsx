@@ -38,7 +38,7 @@ const SideBar = ({
   isGenerating,
   setIsGenerating,
 }: SideBarProps) => {
-  const messageRef = useRef<HTMLDivElement>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
   const pollingIntervalRef = useRef<ReturnType<typeof setInterval> | null>(
     null,
   );
@@ -134,16 +134,19 @@ const SideBar = ({
   );
 
   useEffect(() => {
-    if (messageRef.current) {
-      messageRef.current.scrollIntoView({ behavior: "smooth" });
-    }
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    container.scrollTo({
+      top: container.scrollHeight,
+      behavior: "smooth",
+    });
   }, [project.conversation.length, project.versions.length, isGenerating]);
 
   return (
     <>
       <aside
         aria-label="Design assistant and version history"
-        className={`flex h-full shrink-0 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-xs transition-opacity duration-200 ${
+        className={`relative flex h-full shrink-0 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-xs transition-opacity duration-200 ${
           isMenuOpen
             ? "max-sm:hidden sm:w-[340px] lg:w-[368px]"
             : "w-full sm:w-[340px] lg:w-[368px]"
@@ -173,7 +176,10 @@ const SideBar = ({
         </div>
 
         {/* Scrollable Conversation & Version Timeline */}
-        <div className="studio-scrollbar flex flex-1 flex-col gap-3.5 overflow-y-auto px-4 py-4">
+        <div
+          ref={scrollContainerRef}
+          className="studio-scrollbar relative flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-4 py-4"
+        >
           {timeline.map((item) => {
             const isMessage = "content" in item;
             if (isMessage) {
@@ -296,7 +302,7 @@ const SideBar = ({
               >
                 <Sparkles size={11} strokeWidth={2} />
               </span>
-              <div className="inline-flex items-center gap-1.5 rounded-2xl rounded-bl-sm border border-border/80 bg-muted/50 px-3.5 py-3">
+              <div className="relative inline-flex items-center gap-1.5 rounded-2xl rounded-bl-sm border border-border/80 bg-muted/50 px-3.5 py-3">
                 <span className="sr-only">Generating changes…</span>
                 <span
                   aria-hidden="true"
@@ -316,8 +322,6 @@ const SideBar = ({
               </div>
             </div>
           ) : null}
-
-          <div ref={messageRef} />
         </div>
 
         {/* Prompt Revision Composer */}
