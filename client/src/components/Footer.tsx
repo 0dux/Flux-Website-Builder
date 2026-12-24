@@ -17,9 +17,9 @@ const Footer = () => {
               <img
                 src={assets.logo}
                 alt="FLUX"
-                width={124}
-                height={34}
-                className="h-7 w-auto object-contain mix-blend-multiply"
+                width={150}
+                height={42}
+                className="h-9 w-auto object-contain mix-blend-multiply"
               />
             </Link>
             <p className="max-w-xs text-xs leading-relaxed text-muted-foreground">

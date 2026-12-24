@@ -172,9 +172,9 @@ const NavBar = () => {
               transition={SPRING_SNAPPY}
               src={assets.logo}
               alt="FLUX"
-              width={128}
-              height={36}
-              className="h-7 w-auto object-contain mix-blend-multiply sm:h-8"
+              width={160}
+              height={44}
+              className="h-9 w-auto object-contain mix-blend-multiply sm:h-10"
             />
           </Link>
 

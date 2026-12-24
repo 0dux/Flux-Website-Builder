@@ -52,9 +52,9 @@ export default function AuthPage() {
             <img
               src={assets.logo}
               alt="FLUX"
-              width={116}
-              height={32}
-              className="h-7 w-auto object-contain mix-blend-multiply"
+              width={150}
+              height={42}
+              className="h-9 w-auto object-contain mix-blend-multiply"
             />
           </Link>
 
@@ -99,9 +99,9 @@ export default function AuthPage() {
             <img
               src={assets.logo}
               alt="FLUX"
-              width={108}
-              height={30}
-              className="h-6 w-auto object-contain mix-blend-multiply"
+              width={136}
+              height={38}
+              className="h-8 w-auto object-contain mix-blend-multiply"
             />
           </div>
           <div className="rounded-3xl border border-border bg-card/95 p-1 shadow-xl backdrop-blur-sm">
