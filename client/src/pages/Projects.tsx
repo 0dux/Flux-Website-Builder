@@ -1,30 +1,29 @@
 import ProjectPreview, {
   type ProjectPreviewRef,
 } from "@/components/ProjectPreview";
-
+import { Button } from "@/components/ui/button";
+import api from "@/configs/axios";
+import { authClient } from "@/lib/auth-client";
+import { SPRING_SNAPPY } from "@/lib/motion";
 import {
-  ArrowBigDown,
+  ArrowLeft,
+  Download,
+  ExternalLink,
   Eye,
-  EyeClosed,
-  Fullscreen,
+  EyeOff,
   Loader2,
   MessageSquare,
   Monitor,
   Save,
   Smartphone,
   Tablet,
-  XIcon,
+  X,
 } from "lucide-react";
-
+import { motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
-
 import { Link, useNavigate, useParams } from "react-router-dom";
-
-import SideBar from "../components/SideBar";
-
-import api from "@/configs/axios";
-import { authClient } from "@/lib/auth-client";
 import { toast } from "sonner";
+import SideBar from "../components/SideBar";
 import type { Project } from "../types";
 
 const hasGenerationFailed = (proj: Project): boolean => {
@@ -38,6 +37,12 @@ const hasGenerationFailed = (proj: Project): boolean => {
       content.includes("error during website generation"))
   );
 };
+
+const DEVICE_OPTIONS = [
+  { id: "desktop" as const, label: "Desktop preview", icon: Monitor },
+  { id: "tablet" as const, label: "Tablet preview", icon: Tablet },
+  { id: "phone" as const, label: "Phone preview", icon: Smartphone },
+];
 
 const Projects = () => {
   const { projectId } = useParams();
@@ -114,13 +119,9 @@ const Projects = () => {
   const downloadCode = () => {
     const code = previewRef.current?.getCode() || project?.current_code;
     if (!code) {
-      if (isGenerating) {
-        return;
-      }
       return;
     }
 
-    //download logic
     const element = document.createElement("a");
     const file = new Blob([code], { type: "text/html" });
     element.href = URL.createObjectURL(file);
@@ -154,112 +155,204 @@ const Projects = () => {
 
   if (isLoading) {
     return (
-      <div className="flex h-[80vh] items-center justify-center bg-background">
-        <Loader2 className="size-8 animate-spin text-accent" />
+      <div className="flex h-dvh flex-col items-center justify-center gap-3 bg-background text-muted-foreground">
+        <Loader2
+          className="size-6 animate-spin text-foreground"
+          aria-hidden="true"
+        />
+        <span className="text-sm font-medium">Loading workspace…</span>
       </div>
     );
   }
 
-  return project ? (
-    <div className="flex h-screen w-full flex-col bg-background text-foreground">
-      {/* Builder Navbar */}
-      <div className="flex gap-4 border-b border-border bg-card px-4 py-3 max-sm:flex-col sm:items-center sm:justify-between no-scrollbar">
-        {/* Left */}
-        <div className="flex items-center gap-3 text-nowrap sm:min-w-0 sm:flex-1">
-          <img
-            src="/favicon.png"
-            alt="Flux logo"
-            onClick={() => navigate("/")}
-            className="h-6 cursor-pointer"
-          />
-          <div className="max-w-64 sm:max-w-xs">
-            <p className="truncate text-lg font-medium capitalize text-foreground">
-              {project.name}
-            </p>
-            <p className="-mt-0.5 text-sm text-muted-foreground">
+  if (!project) {
+    return (
+      <div className="flex h-dvh flex-col items-center justify-center gap-4 bg-background px-4 text-center">
+        <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+          Unable to load project
+        </h1>
+        <p className="max-w-sm text-sm text-muted-foreground">
+          This project may have been removed or you may not have access to it.
+        </p>
+        <Button variant="primary" size="lg" onClick={() => navigate("/projects")}>
+          <ArrowLeft size={15} aria-hidden="true" />
+          <span>Back to projects</span>
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-dvh w-full flex-col overflow-hidden bg-muted/45 text-foreground">
+      {/* Studio Top Bar */}
+      <header className="z-30 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card/95 px-3 py-2.5 backdrop-blur-md sm:h-14 sm:flex-nowrap sm:gap-4 sm:px-4 sm:py-0">
+        {/* Left: Back + Brand + Project Title */}
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+          <Link
+            to="/projects"
+            aria-label="Back to my projects"
+            className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-muted-foreground shadow-2xs transition-[background-color,color,border-color] hover:border-border-strong hover:bg-muted hover:text-foreground"
+          >
+            <ArrowLeft size={15} strokeWidth={1.9} aria-hidden="true" />
+          </Link>
+
+          <Link
+            to="/"
+            aria-label="FLUX home"
+            className="hidden shrink-0 items-center sm:flex"
+          >
+            <img
+              src="/favicon.png"
+              alt="FLUX"
+              width={24}
+              height={24}
+              className="size-6 object-contain mix-blend-multiply"
+            />
+          </Link>
+
+          <div className="h-5 w-px shrink-0 bg-border hidden sm:block" aria-hidden="true" />
+
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <p className="truncate text-sm font-semibold capitalize tracking-tight text-foreground">
+                {project.name}
+              </p>
+              {isGenerating ? (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-brand-soft px-2 py-0.5 text-[10px] font-medium text-brand-text ring-1 ring-brand-border/60">
+                  <span className="size-1.5 animate-pulse rounded-full bg-brand-text" />
+                  Generating
+                </span>
+              ) : project.isPublished ? (
+                <span className="hidden shrink-0 items-center gap-1 rounded-full bg-success-soft px-2 py-0.5 text-[10px] font-medium text-success sm:inline-flex">
+                  <span className="size-1.5 rounded-full bg-success" />
+                  Live
+                </span>
+              ) : null}
+            </div>
+            <p className="hidden truncate text-[11px] text-muted-foreground sm:block">
               Previewing last saved version
             </p>
           </div>
-          <div className="flex flex-1 justify-end sm:hidden">
-            {isMenuOpen ? (
-              <MessageSquare
-                onClick={() => setIsMenuOpen(false)}
-                className="size-6 cursor-pointer"
-              />
-            ) : (
-              <XIcon
-                onClick={() => setIsMenuOpen(true)}
-                className="size-6 cursor-pointer"
-              />
-            )}
-          </div>
-        </div>
-        {/* Center */}
-        <div className="hidden shrink-0 gap-2 border border-border bg-background p-1 shadow-sm sm:flex">
-          <Smartphone
-            onClick={() => setDevice("phone")}
-            className={`size-7 cursor-pointer border p-1 transition-colors active:shadow-none ${device === "phone" ? "border-border bg-muted shadow-sm" : "border-transparent bg-transparent"}`}
-          />
-          <Tablet
-            onClick={() => setDevice("tablet")}
-            className={`size-7 cursor-pointer border p-1 transition-colors active:shadow-none ${device === "tablet" ? "border-border bg-muted shadow-sm" : "border-transparent bg-transparent"}`}
-          />
-          <Monitor
-            onClick={() => setDevice("desktop")}
-            className={`size-7 cursor-pointer border p-1 transition-colors active:shadow-none ${device === "desktop" ? "border-border bg-muted shadow-sm" : "border-transparent bg-transparent"}`}
-          />
-        </div>
-        {/* Right */}
-        <div className="flex flex-1 flex-wrap items-center justify-end gap-3 text-xs sm:text-sm">
+
+          {/* Mobile sidebar toggle (isMenuOpen=true hides sidebar on mobile) */}
           <button
-            onClick={() => saveProject()}
+            type="button"
+            onClick={() => setIsMenuOpen((prev) => !prev)}
+            aria-label={isMenuOpen ? "Show chat panel" : "Hide chat panel"}
+            aria-expanded={!isMenuOpen}
+            className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-foreground shadow-2xs sm:hidden"
+          >
+            {isMenuOpen ? (
+              <MessageSquare size={16} strokeWidth={1.9} aria-hidden="true" />
+            ) : (
+              <X size={16} strokeWidth={1.9} aria-hidden="true" />
+            )}
+          </button>
+        </div>
+
+        {/* Center: Segmented Device Switcher */}
+        <div
+          role="group"
+          aria-label="Preview device size"
+          className="hidden shrink-0 items-center gap-0.5 rounded-xl border border-border bg-muted/70 p-1 sm:flex"
+        >
+          {DEVICE_OPTIONS.map(({ id, label, icon: Icon }) => {
+            const active = device === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setDevice(id)}
+                aria-label={label}
+                aria-pressed={active}
+                title={label}
+                className={`relative inline-flex size-7 items-center justify-center rounded-lg transition-colors duration-150 ${
+                  active
+                    ? "text-foreground"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {active ? (
+                  <motion.span
+                    layoutId="builder-device-pill"
+                    transition={SPRING_SNAPPY}
+                    aria-hidden="true"
+                    className="absolute inset-0 rounded-lg border border-border/80 bg-card shadow-2xs"
+                  />
+                ) : null}
+                <Icon
+                  size={15}
+                  strokeWidth={1.9}
+                  aria-hidden="true"
+                  className="relative z-10"
+                />
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Right: Actions */}
+        <div className="flex shrink-0 items-center gap-1.5 sm:flex-1 sm:justify-end sm:gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={saveProject}
             disabled={isSaving}
-            className="max-sm:hidden flex items-center gap-2 border border-border bg-card px-4 py-1 text-foreground shadow-sm active:shadow-none transition-colors hover:bg-muted disabled:opacity-60"
+            className="max-sm:hidden"
           >
             {isSaving ? (
-              <Loader2 size={16} className="animate-spin" />
+              <Loader2
+                size={14}
+                className="animate-spin"
+                aria-hidden="true"
+              />
             ) : (
-              <>
-                <Save size={16} />
-                Save
-              </>
+              <Save size={14} strokeWidth={1.9} aria-hidden="true" />
             )}
-          </button>
+            <span>{isSaving ? "Saving…" : "Save"}</span>
+          </Button>
+
           <Link
-            className="flex items-center gap-2 border border-border bg-card px-4 py-1 text-foreground shadow-sm active:shadow-none transition-colors hover:bg-muted"
             to={`/preview/${projectId}`}
             target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground shadow-2xs transition-[background-color,border-color,transform] duration-150 hover:border-border-strong hover:bg-muted/70 active:scale-[0.97]"
           >
-            <Fullscreen size={16} />
-            Preview
+            <ExternalLink size={13} strokeWidth={1.9} aria-hidden="true" />
+            <span>Preview</span>
           </Link>
-          <button
-            onClick={() => downloadCode()}
-            className="flex items-center gap-2 border border-border bg-secondary px-4 py-1 text-secondary-foreground shadow-sm active:shadow-none transition-colors hover:bg-secondary/90"
+
+          <Button variant="secondary" size="sm" onClick={downloadCode}>
+            <Download size={13} strokeWidth={1.9} aria-hidden="true" />
+            <span className="max-sm:sr-only">Download</span>
+          </Button>
+
+          <Button
+            variant={project.isPublished ? "outline" : "primary"}
+            size="sm"
+            onClick={togglePublish}
           >
-            <ArrowBigDown size={16} />
-            Download
-          </button>
-          <button
-            onClick={() => togglePublish()}
-            className="flex items-center gap-2 border border-border bg-accent px-4 py-1 text-accent-foreground shadow-sm active:shadow-none transition-colors hover:bg-accent/90"
-          >
-            {project.isPublished ? <EyeClosed size={16} /> : <Eye size={16} />}
-            {project.isPublished ? "Unpublish" : "Publish"}
-          </button>
+            {project.isPublished ? (
+              <EyeOff size={13} strokeWidth={1.9} aria-hidden="true" />
+            ) : (
+              <Eye size={13} strokeWidth={1.9} aria-hidden="true" />
+            )}
+            <span>{project.isPublished ? "Unpublish" : "Publish"}</span>
+          </Button>
         </div>
-      </div>
-      <div className="flex flex-1 overflow-auto bg-muted/40 p-3">
-        <div>
-          <SideBar
-            isMenuOpen={isMenuOpen}
-            project={project}
-            setProject={(p) => setProject(p)}
-            isGenerating={isGenerating}
-            setIsGenerating={setIsGenerating}
-          />
-        </div>
-        <div className="flex-1 pl-0 sm:pl-3">
+      </header>
+
+      {/* Main Split Workspace */}
+      <div className="flex min-h-0 flex-1 gap-3 overflow-hidden p-2.5 sm:p-3">
+        <SideBar
+          isMenuOpen={isMenuOpen}
+          project={project}
+          setProject={(p) => setProject(p)}
+          isGenerating={isGenerating}
+          setIsGenerating={setIsGenerating}
+        />
+
+        <div className="min-w-0 flex-1">
           <ProjectPreview
             project={project}
             isGenerating={isGenerating}
@@ -268,12 +361,6 @@ const Projects = () => {
           />
         </div>
       </div>
-    </div>
-  ) : (
-    <div className="flex h-[80vh] w-full items-center justify-center bg-background">
-      <p className="text-2xl font-medium text-muted-foreground">
-        Unable to load project!
-      </p>
     </div>
   );
 };
