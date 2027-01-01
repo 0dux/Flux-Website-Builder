@@ -1,6 +1,7 @@
+import { useEffect } from "react";
 import { Route, Routes, useLocation } from "react-router-dom";
-import { Toaster } from "sonner";
 import NavBar from "./components/NavBar";
+import { Toaster } from "./components/ui/sonner";
 import { useHealthCheck } from "./hooks/useHealthCheck";
 import AuthPage from "./pages/auth/AuthPage";
 import Community from "./pages/Community";
@@ -13,21 +14,29 @@ import SettingsPage from "./pages/SettingsPage";
 import View from "./pages/View";
 
 const App = () => {
-  const { pathname } = useLocation();
+  const { pathname, hash } = useLocation();
   useHealthCheck();
+
+  useEffect(() => {
+    if (!hash) return;
+    const id = hash.slice(1);
+    requestAnimationFrame(() => {
+      document
+        .getElementById(id)
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }, [pathname, hash]);
+
   const hideNavBar =
     (pathname.startsWith("/projects/") && pathname !== "/projects") ||
     pathname.startsWith("/view/") ||
     pathname.startsWith("/preview/");
+
   return (
-    <div className="min-h-screen w-full relative">
+    <div className="relative flex min-h-dvh w-full flex-col overflow-x-clip bg-background text-foreground">
       <Toaster />
-      {!hideNavBar && (
-        <>
-          <NavBar />
-        </>
-      )}
-      <main className={`flex-1 ${hideNavBar ? "pt-0" : "pt-16"}`}>
+      {!hideNavBar ? <NavBar /> : null}
+      <main className={`flex-1 ${hideNavBar ? "pt-0" : "pt-20"}`}>
         <Routes>
           <Route path={"/"} element={<Home />} />
           <Route path={"/prompt"} element={<Prompt />} />
